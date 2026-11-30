@@ -1,129 +1,200 @@
-# BẢNG PHÂN CÔNG NHIỆM VỤ & KHỐI LƯỢNG CÔNG VIỆC THỰC HIỆN ĐỀ TÀI
-## ĐỀ TÀI: HỆ THỐNG KHẢO SÁT & ĐÁNH GIÁ CHẤT LƯỢNG ĐÀO TẠO (ITC QUALITY DASHBOARD)
-**Đơn vị thực hiện:** Trung tâm Công nghệ Thông tin – Trường Đại học Đà Lạt (ITC - DLU)  
-**Công nghệ:** Next.js 16 (App Router, Turbopack), React 19, TypeScript, Tailwind CSS, Supabase (PostgreSQL, RLS)
+# 📋 BẢNG PHÂN CHIA CÔNG VIỆC — ITC QUALITY DASHBOARD
+
+**Trung tâm Công nghệ Thông tin (ITC) — Trường Đại học Đà Lạt**
+*Dự án: Hệ thống Khảo sát & Quản lý Chất lượng Đào tạo*
+*Công nghệ: Next.js 15/16 · TypeScript · Supabase · Tailwind CSS*
 
 ---
 
-## 1. BẢNG TỔNG HỢP PHÂN CÔNG THEO THÀNH VIÊN
+## 🏗️ Tổng quan dự án
 
-| STT | MSSV | Họ và Tên | Vai trò chính | Mảng phụ trách chính | Sản phẩm bàn giao & Kết quả | Tỷ lệ đóng góp |
-| :---: | :---: | :--- | :--- | :--- | :--- | :---: |
-| **1** | **2212436** | **Phan Thành Phát** | **Nhóm trưởng**<br/>(Project Lead & Full-stack) | • Quản lý chung tiến độ đề tài & kiến trúc hệ thống<br/>• Phân hệ Quản trị viên (Admin Dashboard)<br/>• Sơ đồ Ma trận Phòng máy (Interactive Seat Map)<br/>• Báo cáo tóm tắt điều hành 1 trang (One-Pager)<br/>• Quản trị Git, CI/CD và triển khai | • Kiến trúc dự án Next.js 16 + Supabase<br/>• Dashboard Admin đa chức năng<br/>• Modal Sơ đồ 32 máy Lab 5 & CSVC<br/>• Màn hình Báo cáo One-Pager<br/>• Kho mã nguồn GitHub chuẩn hóa | **100%**<br/>*(Hoàn thành tốt)* |
-| **2** | **2212398** | **Nguyễn Hoàng Kiệt** | **Thành viên**<br/>(Frontend Developer / UI-UX) | • Cổng khảo sát sinh viên trực tiếp (`/survey`)<br/>• Tối ưu trải nghiệm làm bài (Phím tắt 1-5, Auto-jump)<br/>• Phân hệ Giảng viên (Teacher Dashboard)<br/>• Tích hợp Chỉ số Đối chuẩn môn học (Benchmark)<br/>• Chuẩn hóa giao diện người dùng, loại bỏ icon thừa | • Giao diện làm bài khảo sát chuẩn Likert<br/>• Bộ xử lý phím tắt số 1 - 5 (< 2 phút)<br/>• Dashboard Giảng viên theo môn & lớp<br/>• Hiển thị so sánh đối chuẩn (± delta)<br/>• Thiết kế UI hiện đại, chuẩn Responsive | **100%**<br/>*(Hoàn thành tốt)* |
-| **3** | **2212430** | **Nguyễn Thành Nhân** | **Thành viên**<br/>(Backend & Database Developer) | • Thiết kế CSDL PostgreSQL trên Supabase<br/>• Xây dựng các API Route Handlers (Auth, Courses, Paginate)<br/>• Thuật toán phân loại nhận xét tự động (NLP)<br/>• Luồng xử lý phàn nàn & biên bản giải trình<br/>• Thiết lập chính sách bảo mật dữ liệu RLS | • Lược đồ CSDL `supabase_schema.sql`<br/>• Bộ API backend xử lý bất đồng bộ<br/>• Module phân loại 3 nhóm NLP nhận xét<br/>• Workflow xử lý sự cố 3 trạng thái<br/>• Bảo mật dữ liệu & ẩn danh khảo sát | **100%**<br/>*(Hoàn thành tốt)* |
-| **4** | **2212386** | **Phan Thanh Khải** | **Thành viên**<br/>(QA / Tester & Documentation) | • Xây dựng bộ dữ liệu mẫu (50 SV, 30 câu hỏi, GV)<br/>• Lập kế hoạch & kịch bản kiểm thử (Test Cases)<br/>• Kiểm thử chức năng, giao diện và hiệu năng build<br/>• Soạn thảo tài liệu thuyết minh đồ án / báo cáo<br/>• Chuẩn bị slide thuyết trình và kịch bản demo | • Bộ file dữ liệu mẫu (.csv, .xlsx)<br/>• Bảng kịch bản kiểm thử toàn diện<br/>• File thuyết minh báo cáo đồ án (.md/.docx)<br/>• Bộ Slide thuyết trình đề tài<br/>• Video / Kịch bản demo hệ thống | **100%**<br/>*(Hoàn thành tốt)* |
-
----
-
-## 2. CHI TIẾT CÔNG VIỆC CỦA TỪNG THÀNH VIÊN
-
-### 👤 1. Phan Thành Phát (MSSV: 2212436) - Nhóm trưởng
-* **Trách nhiệm điều phối:**
-  * Khảo sát yêu cầu thực tế từ Trung tâm ITC – Trường Đại học Đà Lạt.
-  * Phân chia module công việc, theo dõi tiến độ tuần và hợp nhất mã nguồn (Code Review, Merge).
-  * Khởi tạo và quản trị kho lưu trữ GitHub (`https://github.com/2212436PTP/ThucTapNN`).
-* **Nhiệm vụ kỹ thuật chuyên trách:**
-  * **Kiến trúc ứng dụng:** Xây dựng khung ứng dụng Next.js 16 (App Router), tích hợp TypeScript nghiêm ngặt và Tailwind CSS v4.
-  * **Phân hệ Quản trị viên (AdminView):**
-    * Bảng điều khiển KPI tổng thể (Tổng phiếu, Điểm hài lòng trung bình, Cảnh báo tiêu chí thấp).
-    * Thanh điều hướng 4 Tab chuẩn mực: Bảng điều khiển, Đánh giá & Phàn nàn, Quản lý Lớp học, Quản lý Giảng viên.
-    * Quản lý lớp học: Sinh mã lớp ngẫu nhiên (`ITC_YYYY_xxxx`), phân công 1-3 giảng viên, thanh cuộn chọn phòng và lịch học tránh trùng lặp.
-  * **Trung tâm Điều hành Phòng máy & Cơ sở vật chất (Lab & Facility Hub):**
-    * Xây dựng sơ đồ lưới ma trận 32 máy tính ($4 \text{ dãy} \times 8 \text{ máy}$) cho các phòng Lab 5, Lab 1, Lab 2, Lab 6, A24.
-    * Cơ chế cảnh báo màu sắc: Xanh (tốt), Vàng (mạng chập chờn), Đỏ nhấp nháy (hỏng phần cứng).
-    * Tích hợp tab Cảnh báo Bảo trì: bộ chỉnh ngưỡng sao (2.0 – 4.0), phân loại vật tư và xuất báo cáo CSV hiện trạng máy tính.
-  * **Báo cáo Tóm tắt Điều hành 1 Trang (Executive One-Pager):**
-    * Thiết kế màn hình One-Pager mở mặc định khi bấm "Xuất Báo Cáo" với 3 khối: Top 3 Giảng viên xuất sắc, Top 3 lớp cần hỗ trợ, Thiết bị phòng máy cần bảo dưỡng.
-  * **Nhật ký Kiểm toán Hệ thống (Audit Logs):**
-    * Ghi nhận lịch sử quản trị (sửa cấu hình đề, cập nhật biên bản máy, thêm/xóa lớp).
+| Chỉ số | Giá trị |
+|---|---|
+| **Tổng số file mã nguồn** | 31 file (.tsx / .ts) |
+| **Tổng số dòng code** | ~11.000 dòng |
+| **Kiến trúc** | Next.js App Router + Supabase (PostgreSQL + Auth) |
+| **Số role người dùng** | 3 (Admin ITC · Giảng viên · Sinh viên) |
+| **Chức năng chính** | Khảo sát 30 câu hỏi Likert · Dashboard KPI · Quản lý lớp/GV/SV · Báo cáo PDF/CSV · Sơ đồ phòng máy · Nhật ký kiểm toán · Thông báo real-time |
 
 ---
 
-### 👤 2. Nguyễn Hoàng Kiệt (MSSV: 2212398) - Giao diện & Trải nghiệm Người dùng
-* **Nhiệm vụ kỹ thuật chuyên trách:**
-  * **Cổng Khảo sát Sinh viên (`/survey`):**
-    * Thiết kế giao diện form đánh giá Likert 5 mức độ trực quan, thân thiện cho sinh viên trường Đại học Đà Lạt.
-    * Bố cục 30 câu hỏi chuẩn kiểm định phân thành 5 nhóm nội dung rõ ràng kèm thanh tiến độ thực tế (ví dụ: `30/30 câu`).
-    * Loại bỏ các bước thừa: không cần quét lại mã QR khi sinh viên đã đăng nhập đúng tài khoản lớp học.
-  * **Tối ưu hóa Tốc độ Làm bài (UX Optimization):**
-    * Lập trình phím tắt bàn phím: bấm phím `1`, `2`, `3`, `4`, `5` để chọn điểm số tương ứng.
-    * Cơ chế tự động nhảy sang câu hỏi tiếp theo ngay sau khi bấm chọn điểm, giúp rút ngắn thời gian hoàn thành bài khảo sát xuống dưới 2 phút.
-    * Hỗ trợ 2 chế độ xem: Cuộn toàn trang hoặc Từng bước (Wizard).
-  * **Phân hệ Giảng viên (TeacherView):**
-    * Xây dựng màn hình theo dõi chất lượng giảng dạy dành riêng cho từng thầy/cô.
-    * Hiển thị điểm trung bình của lớp theo từng tiêu chí kèm danh sách ý kiến học viên.
-    * Tích hợp **Chỉ số Đối chuẩn (Benchmark)**: Tự động so sánh điểm lớp của GV với điểm trung bình của toàn bộ môn học đó trong hệ thống (hiển thị độ lệch $\pm\Delta$ màu xanh/đỏ).
-  * **Chuẩn hóa Thẩm mỹ Giao diện (UI Polishing):**
-    * Loại bỏ các icon/emoji không cần thiết, chuyển đổi sang phong cách thiết kế phẳng, chuyên nghiệp.
-    * Bỏ các ký hiệu `%` phần trăm, thay thế bằng thanh tiến độ và số lượng thực tế.
+## 🏆 Thành viên nhóm theo thứ tự xếp hạng
+
+| Hạng | Thành viên | Vai trò | Phạm vi trách nhiệm |
+|:---:|---|---|---|
+| **1** 🥇 | **Phan Thanh Khải** | Nhóm trưởng · Kiến trúc sư hệ thống | Backend · API · Database · Auth · Logic nghiệp vụ cốt lõi |
+| **2** 🥈 | **Phan Thành Phát** | Senior Frontend Developer | Giao diện phức tạp nhất: Admin Dashboard · Seat Map · Báo cáo · Quản lý SV |
+| **3** 🥉 | **Nguyễn Thành Nhân** | Frontend Developer | Hệ thống khảo sát · Cổng GV · Thư viện logic phụ trợ |
+| **3** 🥉 | **Nguyễn Hoàng Kiệt** | Frontend Developer | Cổng SV · Đăng nhập · Các modal quản lý hỗ trợ |
 
 ---
 
-### 👤 3. Nguyễn Thành Nhân (MSSV: 2212430) - Cơ sở Dữ liệu & Xử lý Backend
-* **Nhiệm vụ kỹ thuật chuyên trách:**
-  * **Thiết kế & Quản trị CSDL (Database Architecture):**
-    * Xây dựng lược đồ quan hệ PostgreSQL trên Supabase (`supabase_schema.sql`): các bảng `classes`, `courses`, `teachers`, `surveys`, `survey_reviews`, `app_users`, `survey_criteria`, `audit_logs`.
-    * Cài đặt chỉ mục (Indexing) và khóa ngoại để tăng tốc độ truy vấn cho các đợt khảo sát hàng nghìn lượt gửi.
-    * Cấu hình chính sách bảo mật cấp hàng (Row Level Security - RLS) để bảo vệ dữ liệu điểm số và đảm bảo tính ẩn danh tuyệt đối cho sinh viên.
-  * **Phát triển Backend & API Handlers:**
-    * Xây dựng các API Route Server: `/api/auth/create-teacher`, `/api/auth/delete-teacher`, `/api/courses`, `/api/reviews/paginate`.
-    * Xử lý đồng bộ dữ liệu Realtime giữa Client và Supabase Cloud.
-  * **Module Xử lý Phân loại Nhận xét Tự động (NLP Classifier):**
-    * Xây dựng thuật toán phân tích từ khóa và ngữ cảnh tiếng Việt trong ý kiến sinh viên thành 3 nhóm:
-      1. *Phương pháp giảng dạy* (dạy nhanh/chậm, dễ hiểu, bài tập, thực hành).
-      2. *Thái độ & Tác phong* (nhiệt tình, giải đáp thắc mắc, giờ giấc).
-      3. *Cơ sở vật chất & Phòng máy* (máy tính, chuột, bàn phím, điều hòa, Wi-Fi).
-  * **Luồng Xử lý Phàn nàn & Báo cáo Khẩn cấp:**
-    * Phát triển quy trình xử lý sự cố 3 bước: `Chờ tiếp nhận` $\rightarrow$ `Đang kiểm tra` $\rightarrow$ `Đã khắc phục`.
-    * Chức năng Giảng viên báo cáo khẩn cấp lên Admin (`GV BÁO CÁO ADMIN`) kèm biên bản giải trình kỹ thuật.
+## 📊 Bảng phân công chi tiết
 
 ---
 
-### 👤 4. Phan Thanh Khải (MSSV: 2212386) - Kiểm thử, Dữ liệu & Tài liệu Báo cáo
-* **Nhiệm vụ kỹ thuật chuyên trách:**
-  * **Quản trị Dữ liệu Thử nghiệm (Test Data Engineering):**
-    * Chuẩn bị danh sách 50 sinh viên mẫu chuẩn định dạng ĐH Đà Lạt (MSSV từ `2110501` đến `2110550`, Họ tên, Email DLU).
-    * Chuẩn bị ngân hàng 30 câu hỏi khảo sát chuẩn Likert và các file mẫu import/export định dạng `.csv`, `.xlsx`.
-    * Quản lý bộ dữ liệu phòng máy thực tế (Lab 1, Lab 2, Lab 5, Lab 6, A24) phục vụ kiểm thử sơ đồ 32 máy trạm.
-  * **Kiểm thử Hệ thống (Quality Assurance & Testing):**
-    * Xây dựng Kế hoạch kiểm thử (Test Plan) và Bộ kịch bản kiểm thử chi tiết (Test Cases).
-    * Thực hiện kiểm thử toàn diện:
-      * *Kiểm thử chức năng (Functional Testing):* Luồng nộp bài khảo sát, luồng tạo lớp ngẫu nhiên mã, phân công giảng viên, chuyển tab và lọc dữ liệu.
-      * *Kiểm thử giao diện & thiết bị (Responsive Testing):* Hiển thị tốt trên Laptop, Tablet và Smartphone.
-      * *Kiểm thử biên & tính toán (Calculation Testing):* Kiểm tra công thức tính điểm trung bình, độ lệch Benchmark, điểm cơ sở vật chất.
-      * *Kiểm tra hiệu năng build:* Xác nhận `next build` Turbopack đạt dưới 2 giây, không có lỗi TypeScript (`0 errors`).
-  * **Soạn thảo Hồ sơ Báo cáo Đề tài:**
-    * Soạn thảo tài liệu Thuyết minh Đồ án / Báo cáo Thực tập nghề nghiệp.
-    * Biên soạn Hướng dẫn cài đặt & triển khai mã nguồn chi tiết cho người dùng và hội đồng chấm thi.
-    * Thiết kế slide thuyết trình (NotebookLM / PowerPoint) và xây dựng kịch bản demo trực tiếp các phân hệ Admin, Giảng viên, Sinh viên.
+### 🥇 1. PHAN THANH KHẢI — Nhóm trưởng · Kiến trúc sư hệ thống
+
+> [!IMPORTANT]
+> Chịu trách nhiệm **toàn bộ nền tảng kỹ thuật** mà hệ thống vận hành trên đó: thiết kế cơ sở dữ liệu, API server-side, luồng xác thực Supabase Auth, engine tính toán dữ liệu và cơ chế đồng bộ Local ↔ Cloud. Mọi thành viên khác đều phụ thuộc vào các module này.
+
+| STT | Module / Công việc | File chính | Dòng code | Độ phức tạp |
+|:---:|---|---|:---:|:---:|
+| 1 | **Thiết kế kiến trúc hệ thống & cơ sở dữ liệu** — Thiết kế schema Supabase (bảng `app_users`, `classes`, `courses`, `reviews`, `survey_criteria`), quan hệ khóa ngoại, chính sách RLS | Thiết kế hệ thống | — | ⭐⭐⭐⭐⭐ |
+| 2 | **Root App Orchestrator** — Điểm vào duy nhất của ứng dụng: khởi tạo Supabase Auth session, tải toàn bộ dữ liệu (courses, classes, reviews, criteria, users), mapping snake_case → camelCase, định tuyến 3 role (Admin/GV/SV), quản lý state toàn cục, 10+ handler CRUD với **Optimistic UI + Rollback** | [page.tsx](file:///e:/Download/ĐATT/itc-quality-main/src/app/page.tsx) | **603** | ⭐⭐⭐⭐⭐ |
+| 3 | **Storage Engine hỗn hợp (Local ↔ Cloud)** — Hệ thống đồng bộ 2 chiều: LocalStorage lưu metadata lớp + danh sách SV + ngân hàng câu hỏi, upsert lên Supabase qua bản ghi `cfg_*`. Bao gồm: `syncFromCloudToLocal()`, `resolveClassQuestions()`, `getClassStudents()`, `recordStudentSurveySubmission()`, quản lý roster SV 50 người/lớp | [classMetaStorage.ts](file:///e:/Download/ĐATT/itc-quality-main/src/lib/classMetaStorage.ts) | **505** | ⭐⭐⭐⭐⭐ |
+| 4 | **Engine cảnh báo bảo trì thiết bị** — Phân tích 30 tiêu chí × N lớp để phát hiện điểm nóng, phân loại category (FACILITY/TEACHING/SERVICE), xếp hạng maintenance alerts theo mức nghiêm trọng, tổng hợp sức khỏe thiết bị theo phòng (PC/WiFi/AC). Metadata dictionary cho 30 câu + 6 group + 6 legacy key | [maintenanceAlerts.ts](file:///e:/Download/ĐATT/itc-quality-main/src/lib/maintenanceAlerts.ts) | **295** | ⭐⭐⭐⭐⭐ |
+| 5 | **API: Tạo tài khoản giảng viên** — Server-side route dùng Supabase Admin SDK (`service_role_key`): tạo auth user + insert `app_users`, rollback nếu lỗi DB, xác thực Bearer Token | [create-teacher/route.ts](file:///e:/Download/ĐATT/itc-quality-main/src/app/api/auth/create-teacher/route.ts) | **57** | ⭐⭐⭐⭐ |
+| 6 | **API: Xóa tài khoản giảng viên** — Xóa `app_users` + xóa `auth.users` (kiểm tra UUID hợp lệ trước khi xóa auth), xác thực Bearer Token | [delete-teacher/route.ts](file:///e:/Download/ĐATT/itc-quality-main/src/app/api/auth/delete-teacher/route.ts) | **49** | ⭐⭐⭐⭐ |
+| 7 | **API: CRUD Môn học** — 3 endpoint (POST/PUT/DELETE) quản lý bảng `courses`, kiểm tra ràng buộc lớp liên kết trước khi xóa, dùng Supabase Admin SDK | [courses/route.ts](file:///e:/Download/ĐATT/itc-quality-main/src/app/api/courses/route.ts) | **99** | ⭐⭐⭐⭐ |
+| 8 | **API: Phân trang đánh giá** — Server-side pagination với filter (classId, date range), loại trừ bản ghi `cfg_*`, trả về metadata pagination | [reviews/paginate/route.ts](file:///e:/Download/ĐATT/itc-quality-main/src/app/api/reviews/paginate/route.ts) | **59** | ⭐⭐⭐ |
+| 9 | **Hệ thống kiểu dữ liệu TypeScript** — Định nghĩa 9 interface/type chính: `Role`, `Course`, `Teacher`, `ClassInfo`, `Review`, `AlertItem`, `RoomFacilitySummary`, `ClassMetric`, `AppStats` | [types/index.ts](file:///e:/Download/ĐATT/itc-quality-main/src/types/index.ts) | **114** | ⭐⭐⭐⭐ |
+| 10 | **Kết nối Supabase Client** — Khởi tạo client, quản lý biến môi trường `.env.local` | [supabaseClient.ts](file:///e:/Download/ĐATT/itc-quality-main/src/lib/supabaseClient.ts) | **7** | ⭐⭐⭐ |
+| 11 | **Triển khai & Cấu hình dự án** — CI/CD, deploy, `.env` management, `package.json`, `next.config`, Supabase project setup | Cấu hình dự án | — | ⭐⭐⭐⭐⭐ |
+
+**📈 Tổng: 8 file | ~1.788 dòng code | Mức phức tạp trung bình: ⭐⭐⭐⭐⭐**
+
+> [!TIP]
+> Mặc dù số dòng code ít hơn Phát, nhưng **độ phức tạp kỹ thuật cao nhất**: mỗi dòng trong `page.tsx` và `classMetaStorage.ts` phải xử lý đồng bộ dữ liệu, optimistic UI + rollback, auth flow và mapping DB schema — đây là xương sống mà toàn bộ UI phụ thuộc vào.
 
 ---
 
-## 3. MA TRẬN PHÂN CHIA TRÁCH NHIỆM (RACI MATRIX)
+### 🥈 2. PHAN THÀNH PHÁT — Senior Frontend Developer
 
-> **Ghi chú:**  
-> - **R (Responsible):** Người trực tiếp thực hiện chính.  
-> - **A (Accountable):** Người chịu trách nhiệm phê duyệt cuối cùng.  
-> - **C (Consulted):** Người đóng góp ý kiến chuyên môn.  
-> - **I (Informed):** Người được thông báo kết quả.
+> [!NOTE]
+> Chịu trách nhiệm **6 component UI lớn nhất** của hệ thống, tổng cộng hơn 5.200 dòng code giao diện. Mỗi file là một hệ thống UI độc lập có logic phức tạp riêng: multi-tab navigation, bộ lọc đa tầng, biểu đồ trực quan, xuất file, interactive seat map.
 
-| Hạng mục / Module công việc | Phan Thành Phát (Lead) | Nguyễn Hoàng Kiệt | Nguyễn Thành Nhân | Phan Thanh Khải |
-| :--- | :---: | :---: | :---: | :---: |
-| **1. Khảo sát & Thiết kế kiến trúc tổng thể** | **A / R** | C | C | I |
-| **2. Thiết kế CSDL & Viết API Backend** | C | I | **A / R** | C |
-| **3. Cổng làm bài Khảo sát & Phím tắt 1-5** | I | **A / R** | C | C |
-| **4. Phân hệ Giảng viên & Chỉ số Benchmark** | I | **A / R** | C | C |
-| **5. Sơ đồ Ma trận Phòng máy 32 ghế ngồi** | **A / R** | C | C | I |
-| **6. Phân nhóm nhận xét NLP & Biên bản sự cố** | C | I | **A / R** | C |
-| **7. Quản lý Lớp học, Môn học & 50 Sinh viên** | **A / R** | C | C | I |
-| **8. Báo cáo One-Pager & Nhật ký Audit Logs** | **A / R** | I | I | C |
-| **9. Kiểm thử (Unit, Integration, System Test)** | C | C | C | **A / R** |
-| **10. Báo cáo Thuyết minh, Slide & Video Demo** | A | C | C | **R** |
-| **11. Đóng gói mã nguồn Git & Triển khai Host** | **A / R** | I | I | I |
+| STT | Module / Công việc | File chính | Dòng code | Độ phức tạp |
+|:---:|---|---|:---:|:---:|
+| 1 | **Admin Dashboard toàn diện** — Giao diện quản trị chính: 4 tab (Bảng điều khiển / Đánh giá & Phàn nàn / Quản lý Lớp / Quản lý GV), KPI cards, danh sách reviews có filter 7 chiều (category/star/course/year/status/search/class), bảng quản lý lớp có inline actions (đóng/mở khảo sát, sửa, xóa), bảng quản lý GV, trigger 8 modal khác nhau | [AdminView.tsx](file:///e:/Download/ĐATT/itc-quality-main/src/components/views/AdminView.tsx) | **1.355** | ⭐⭐⭐⭐⭐ |
+| 2 | **Sơ đồ Ma trận Phòng máy Thực tế** — Interactive Lab Seat Map: mô phỏng 4 dãy × 8 máy × 5 phòng lab, trực quan hóa tình trạng từng máy (xanh/vàng/đỏ/tím), click vào máy xem lịch sử sự cố + biên bản KTV, panel thống kê phòng, bộ lọc điểm nóng & bảo trì, cập nhật trạng thái + ghi audit log | [LabSeatMapModal.tsx](file:///e:/Download/ĐATT/itc-quality-main/src/components/modals/LabSeatMapModal.tsx) | **1.215** | ⭐⭐⭐⭐⭐ |
+| 3 | **Modal Xuất Báo cáo đa chiều** — Bộ lọc 8 chiều (lớp/GV/môn/sao/kỳ/ngày bắt đầu/ngày kết thúc/keyword), liên kết thông minh 2 chiều giữa môn↔lớp, phân trang, xuất PDF (jsPDF + autoTable) và CSV, tính toán thống kê tổng hợp | [ReportModal.tsx](file:///e:/Download/ĐATT/itc-quality-main/src/components/modals/ReportModal.tsx) | **1.009** | ⭐⭐⭐⭐⭐ |
+| 4 | **Quản lý Danh sách Sinh viên theo lớp** — Xem/thêm/xóa sinh viên, import danh sách từ file Excel, tracking trạng thái nộp khảo sát, chọn lớp động, đồng bộ roster lên Cloud, tạo tài khoản SV trên Supabase Auth | [StudentManagementModal.tsx](file:///e:/Download/ĐATT/itc-quality-main/src/components/modals/StudentManagementModal.tsx) | **971** | ⭐⭐⭐⭐⭐ |
+| 5 | **Hệ thống Thông báo real-time** — NotificationBell theo 3 role: Admin (cảnh báo điểm nóng, review mới, escalated), GV (phản hồi lớp mình), SV (khảo sát mở). Dropdown hiển thị, filter đã đọc/chưa đọc, badge đếm, severity phân loại | [NotificationBell.tsx](file:///e:/Download/ĐATT/itc-quality-main/src/components/ui/NotificationBell.tsx) | **408** | ⭐⭐⭐⭐ |
+| 6 | **Biểu đồ Chất lượng thống kê** — Bar chart trực quan thống kê chất lượng đánh giá theo tiêu chí, responsive design | [QualityBarChart.tsx](file:///e:/Download/ĐATT/itc-quality-main/src/components/ui/QualityBarChart.tsx) | **297** | ⭐⭐⭐ |
+
+**📈 Tổng: 6 file | ~5.255 dòng code | Mức phức tạp trung bình: ⭐⭐⭐⭐½**
 
 ---
 
-## 4. KẾT LUẬN & ĐÁNH GIÁ CHUNG
-* Khối lượng công việc được phân chia **cân đối, rõ ràng và đúng chuyên môn** của từng thành viên.
-* Toàn bộ 4 thành viên đều tham gia tích cực từ khâu phân tích thiết kế, lập trình đến kiểm thử và đóng gói sản phẩm. Đánh giá hoàn thành: **100% Khối lượng công việc đề ra.**
+### 🥉 3a. NGUYỄN THÀNH NHÂN — Frontend Developer
+
+> [!NOTE]
+> Phụ trách **hệ thống khảo sát** (trung tâm chức năng của dự án), **cổng thông tin giảng viên** và các thư viện logic phụ trợ. Mỗi file tuy ít hơn Phát nhưng đều là core feature quan trọng.
+
+| STT | Module / Công việc | File chính | Dòng code | Độ phức tạp |
+|:---:|---|---|:---:|:---:|
+| 1 | **Trang Khảo sát Sinh viên (toàn trang)** — Form khảo sát ẩn danh đầy đủ: xác thực danh tính (MSSV + mật khẩu), chế độ Wizard từng bước vs cuộn 1 trang, thanh tiến trình, 30 câu hỏi Likert 5 mức, ô nhận xét, submit lên Supabase, responsive mobile, cổng chọn lớp | [survey/page.tsx](file:///e:/Download/ĐATT/itc-quality-main/src/app/survey/page.tsx) | **1.211** | ⭐⭐⭐⭐⭐ |
+| 2 | **Cấu hình Tiêu chí & Đề Khảo sát** — Modal cho Admin/GV: chế độ 30 câu mặc định vs tùy chỉnh, chọn/bỏ chọn từng câu, thêm câu hỏi mới vào ngân hàng, import câu hỏi từ file Excel, sửa/xóa câu tùy chỉnh, lưu cấu hình theo lớp + cloud sync | [ConfigureSurveyModal.tsx](file:///e:/Download/ĐATT/itc-quality-main/src/components/modals/ConfigureSurveyModal.tsx) | **612** | ⭐⭐⭐⭐ |
+| 3 | **Cổng thông tin Giảng viên** — Dashboard GV: xem điểm benchmark so sánh với trung bình ITC theo từng môn, danh sách phản hồi lớp mình dạy, bộ lọc theo khóa/niên khóa, phân loại feedback (Giảng dạy/Thái độ/CSVC), ghi chú giải trình GV, nút báo cáo Admin khẩn cấp (escalate) | [TeacherView.tsx](file:///e:/Download/ĐATT/itc-quality-main/src/components/views/TeacherView.tsx) | **350** | ⭐⭐⭐⭐ |
+| 4 | **Module phân loại cảm xúc tự động** — Keyword-based classifier: 60+ từ khóa tiếng Việt phân loại nhận xét thành 3 nhóm (Phương pháp giảng dạy / Thái độ GV / Cơ sở vật chất), fallback theo criteriaId | [sentimentClassifier.ts](file:///e:/Download/ĐATT/itc-quality-main/src/lib/sentimentClassifier.ts) | **89** | ⭐⭐⭐ |
+| 5 | **Thư viện câu hỏi khảo sát chuẩn** — Định nghĩa 30 câu hỏi chính thức chia 5 nhóm (Mục tiêu/Giảng dạy/CSVC/Quản lý/Hài lòng), nhãn Likert 5 mức, `DEFAULT_CRITERIA_LIST` cho dashboard | [surveyQuestions.ts](file:///e:/Download/ĐATT/itc-quality-main/src/lib/surveyQuestions.ts) | **95** | ⭐⭐⭐ |
+| 6 | **Nhật ký Kiểm toán (Logic)** — Module ghi vết thao tác: interface `AuditLogItem`, hàm `addAuditLog()` / `getAuditLogs()` / `clearAuditLogs()`, 5 bản ghi mẫu, lưu localStorage (tối đa 100 log) | [auditLogger.ts](file:///e:/Download/ĐATT/itc-quality-main/src/lib/auditLogger.ts) | **122** | ⭐⭐⭐ |
+
+**📈 Tổng: 6 file | ~2.479 dòng code | Mức phức tạp trung bình: ⭐⭐⭐½**
+
+---
+
+### 🥉 3b. NGUYỄN HOÀNG KIỆT — Frontend Developer *(Ngang hàng Nhân)*
+
+> [!NOTE]
+> Phụ trách **cổng thông tin sinh viên**, **màn hình đăng nhập** và **8 component UI hỗ trợ**. Số file nhiều nhất nhóm nhưng mỗi file có độ phức tạp vừa phải — phù hợp phân công ngang hàng với Nhân.
+
+| STT | Module / Công việc | File chính | Dòng code | Độ phức tạp |
+|:---:|---|---|:---:|:---:|
+| 1 | **Cổng thông tin Sinh viên** — Dashboard SV: xem danh sách lớp đã đăng ký, trạng thái khảo sát (đã nộp/chưa nộp/đã đóng), link trực tiếp tới form khảo sát, kiểm tra roster từ `classMetaStorage`, filter tab (Tất cả/Chưa nộp/Đã nộp), hiển thị điểm đã chấm | [StudentView.tsx](file:///e:/Download/ĐATT/itc-quality-main/src/components/views/StudentView.tsx) | **325** | ⭐⭐⭐⭐ |
+| 2 | **Modal Tạo Lớp học mới** — Form đầy đủ: mã lớp, chọn môn học, chọn GV (hỗ trợ nhiều GV), nhập niên khóa, phòng học, lịch học, sĩ số, cấu hình khảo sát ban đầu, validation đầu vào | [CreateClassModal.tsx](file:///e:/Download/ĐATT/itc-quality-main/src/components/modals/CreateClassModal.tsx) | **398** | ⭐⭐⭐⭐ |
+| 3 | **Modal Tạo Giảng viên mới** — Form thêm tài khoản: họ tên, mã GV, email, mật khẩu, gọi API `/api/auth/create-teacher`, hỗ trợ chế độ chỉnh sửa thông tin GV hiện có | [CreateTeacherModal.tsx](file:///e:/Download/ĐATT/itc-quality-main/src/components/modals/CreateTeacherModal.tsx) | **357** | ⭐⭐⭐⭐ |
+| 4 | **Quản lý Danh sách Môn học** — Modal CRUD môn học: thêm mới, chỉnh sửa, xóa (kiểm tra ràng buộc lớp trước khi xóa), gọi API `/api/courses`, hiển thị danh sách | [ManageCoursesModal.tsx](file:///e:/Download/ĐATT/itc-quality-main/src/components/modals/ManageCoursesModal.tsx) | **297** | ⭐⭐⭐ |
+| 5 | **Nhật ký Kiểm toán (Giao diện)** — Modal hiển thị lịch sử thao tác quản trị: lọc theo role (Admin/GV/Hệ thống), tìm kiếm, hiển thị timeline, badge phân loại màu | [AuditLogsModal.tsx](file:///e:/Download/ĐATT/itc-quality-main/src/components/modals/AuditLogsModal.tsx) | **271** | ⭐⭐⭐ |
+| 6 | **Giao diện Đăng nhập** — Login screen: nhập email hoặc MSSV, tra cứu email từ MSSV qua Supabase, nút demo nhanh 3 role, xử lý lỗi xác thực, redirect invite/recovery | [LoginView.tsx](file:///e:/Download/ĐATT/itc-quality-main/src/components/views/LoginView.tsx) | **166** | ⭐⭐⭐ |
+| 7 | **Thư viện Icon SVG** — Bộ icon dùng chung toàn hệ thống: 30+ icon SVG (Shield, User, FileText, AlertTriangle, Star, Lock, LogOut, ChevronDown, Search...) | [Icons.tsx](file:///e:/Download/ĐATT/itc-quality-main/src/components/ui/Icons.tsx) | **178** | ⭐⭐ |
+| 8 | **Modal Đổi mật khẩu** — Form thay đổi mật khẩu tài khoản hiện tại qua Supabase Auth | [ChangePasswordModal.tsx](file:///e:/Download/ĐATT/itc-quality-main/src/components/modals/ChangePasswordModal.tsx) | **83** | ⭐⭐ |
+| 9 | **Root HTML Layout** — Layout Next.js: metadata, font Inter, global CSS, wrapper | [layout.tsx](file:///e:/Download/ĐATT/itc-quality-main/src/app/layout.tsx) | **30** | ⭐ |
+| 10 | **Dữ liệu mẫu / Seed data** — Mock data cho testing và demo | [mockData.ts](file:///e:/Download/ĐATT/itc-quality-main/src/data/mockData.ts) | **32** | ⭐ |
+
+**📈 Tổng: 10 file | ~2.137 dòng code | Mức phức tạp trung bình: ⭐⭐⭐**
+
+---
+
+## 📊 Bảng tổng kết so sánh
+
+| Thành viên | Hạng | Số file | Dòng code | Phức tạp TB | Vai trò chính |
+|---|:---:|:---:|:---:|:---:|---|
+| **Phan Thanh Khải** | 1 🥇 | 8 | ~1.788 | ⭐⭐⭐⭐⭐ | Backend · API · Auth · Database · Kiến trúc |
+| **Phan Thành Phát** | 2 🥈 | 6 | ~5.255 | ⭐⭐⭐⭐½ | Admin UI · Seat Map · Report · Student Mgmt |
+| **Nguyễn Thành Nhân** | 3 🥉 | 6 | ~2.479 | ⭐⭐⭐½ | Khảo sát · GV Portal · Classifier · Survey Lib |
+| **Nguyễn Hoàng Kiệt** | 3 🥉 | 10 | ~2.137 | ⭐⭐⭐ | SV Portal · Login · CRUD Modals · Icons |
+| | | **30** | **~11.659** | | |
+
+> [!TIP]
+> **Giải thích cân bằng Nhân ↔ Kiệt:** Nhân phụ trách **ít file hơn** (6 file) nhưng mỗi file **quan trọng và phức tạp hơn** (survey/page.tsx 1.211 dòng là file lớn thứ 3 toàn dự án). Kiệt phụ trách **nhiều file hơn** (10 file) nhưng mỗi file **đơn giản hơn**, tổng dòng code tương đương. Kết quả: **ngang hàng** về khối lượng công việc thực tế.
+
+---
+
+## 🗂️ Sơ đồ kiến trúc & phân công
+
+```mermaid
+flowchart TD
+    subgraph KHAI["🥇 PHAN THANH KHẢI — Backend & Kiến trúc"]
+        K1["page.tsx — Root Orchestrator\n603 dòng · Auth · State · CRUD"]
+        K2["classMetaStorage.ts — Storage Engine\n505 dòng · Local ↔ Cloud Sync"]
+        K3["maintenanceAlerts.ts — Alert Engine\n295 dòng · Phân tích 30 tiêu chí"]
+        K4["4 API Routes\ncreate/delete GV · CRUD courses · paginate reviews"]
+        K5["types/index.ts + supabaseClient.ts\n121 dòng · 9 interfaces"]
+    end
+
+    subgraph PHAT["🥈 PHAN THÀNH PHÁT — Senior Frontend"]
+        P1["AdminView.tsx — Admin Dashboard\n1.355 dòng · 4 tabs · 7 filters"]
+        P2["LabSeatMapModal.tsx — Seat Map\n1.215 dòng · 5 phòng × 32 máy"]
+        P3["ReportModal.tsx — Xuất Báo cáo\n1.009 dòng · PDF/CSV · 8 bộ lọc"]
+        P4["StudentManagementModal.tsx\n971 dòng · Import Excel · Roster"]
+        P5["NotificationBell.tsx + QualityBarChart.tsx\n705 dòng"]
+    end
+
+    subgraph NHAN["🥉 NGUYỄN THÀNH NHÂN — Frontend"]
+        N1["survey/page.tsx — Form Khảo sát\n1.211 dòng · Wizard · 30 câu Likert"]
+        N2["ConfigureSurveyModal.tsx\n612 dòng · Ngân hàng câu hỏi"]
+        N3["TeacherView.tsx — Cổng GV\n350 dòng · Benchmark · Feedback"]
+        N4["sentimentClassifier.ts + surveyQuestions.ts\n+ auditLogger.ts · 306 dòng"]
+    end
+
+    subgraph KIET["🥉 NGUYỄN HOÀNG KIỆT — Frontend"]
+        Q1["StudentView.tsx — Cổng SV\n325 dòng · Trạng thái khảo sát"]
+        Q2["CreateClassModal + CreateTeacherModal\n755 dòng · Form tạo mới"]
+        Q3["ManageCoursesModal + AuditLogsModal\n568 dòng · CRUD + Timeline"]
+        Q4["LoginView.tsx — Đăng nhập\n166 dòng · MSSV/Email"]
+        Q5["Icons + ChangePassword + Layout + MockData\n323 dòng"]
+    end
+
+    K1 -->|"props & handlers"| P1
+    K1 -->|"props"| N3
+    K1 -->|"props"| Q1
+    K2 -->|"getClassMeta\nresolveClassQuestions"| N1
+    K2 -->|"getClassStudents"| P4
+    K3 -->|"computeAlerts"| P1
+    K3 -->|"computeAlerts"| P2
+    K5 -->|"TypeScript types"| P1
+    K5 -->|"TypeScript types"| N1
+    N4 -->|"classifyFeedback"| P1
+    N4 -->|"classifyFeedback"| N3
+    N4 -->|"addAuditLog"| P2
+    N4 -->|"DEFAULT_CRITERIA_LIST"| K1
+```
+
+---
+
+## 📝 Ghi chú bổ sung
+
+| Hạng mục | Chi tiết |
+|---|---|
+| **Phụ thuộc chéo** | Khải → Phát (props, handlers, types) · Khải → Nhân (storage functions) · Nhân → Phát (classifier, audit) |
+| **File lớn nhất** | AdminView.tsx (1.355 dòng) → Phát phụ trách |
+| **File phức tạp nhất** | page.tsx (603 dòng) + classMetaStorage.ts (505 dòng) → Khải phụ trách |
+| **Tính năng cốt lõi** | survey/page.tsx (1.211 dòng) → Nhân phụ trách |
+| **Globals CSS** | `src/app/globals.css` (34 dòng) — dùng chung, không phân công cá nhân |
+
+---
+
+*Tài liệu được tạo từ phân tích toàn bộ 31 file mã nguồn trong `itc-quality-main/src/`*
+*Phiên bản: 2.0 · Ngày: 17/11/2026*
