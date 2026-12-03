@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useMemo, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
+import Image from 'next/image';
 import { supabase } from '../../lib/supabaseClient';
 import { Icons } from '../../components/ui/Icons';
 import { LIKERT_LABELS } from '../../lib/surveyQuestions';
@@ -13,6 +14,7 @@ import {
     recordStudentSurveySubmission, 
     ClassStudentItem 
 } from '../../lib/classMetaStorage';
+import { AppUser, Course, DbClassRow, DbReviewRow } from '../../types';
 
 // Dải màu chuyển tiếp trực quan theo chuẩn Likert 5 mức độ
 function getLikertButtonClasses(star: number, isSelected: boolean): string {
@@ -44,28 +46,28 @@ function SurveyContent() {
     const queryStudentName = searchParams.get('studentName');
 
     // Selected class ID (either from query or selected by student)
-    const [selectedClassId, setSelectedClassId] = useState<string | null>(queryClassId);
+    const [manualClassId, setManualClassId] = useState<string | null | undefined>(undefined);
+    const selectedClassId = manualClassId !== undefined ? manualClassId : queryClassId;
 
     // List of classes for selection portal
-    const [allClasses, setAllClasses] = useState<any[]>([]);
-    const [courses, setCourses] = useState<any[]>([]);
-    const [teachers, setTeachers] = useState<any[]>([]);
-    const [studentUsers, setStudentUsers] = useState<any[]>([]);
+    const [allClasses, setAllClasses] = useState<DbClassRow[]>([]);
+    const [courses, setCourses] = useState<Course[]>([]);
+    const [teachers, setTeachers] = useState<AppUser[]>([]);
+    const [studentUsers, setStudentUsers] = useState<AppUser[]>([]);
     const [searchKeyword, setSearchKeyword] = useState('');
 
     // Active survey state
-    const [classData, setClassData] = useState<any>(null);
-    const [courseData, setCourseData] = useState<any>(null);
-    const [teacherData, setTeacherData] = useState<any>(null);
-    const [classReviews, setClassReviews] = useState<any[]>([]);
-    const [classStudents, setClassStudents] = useState<ClassStudentItem[]>([]);
-    const [selectedStudentCode, setSelectedStudentCode] = useState<string>('');
+    const [classData, setClassData] = useState<DbClassRow | null>(null);
+    const [courseData, setCourseData] = useState<Course | null>(null);
+    const [teacherData, setTeacherData] = useState<AppUser | null>(null);
+    const [classReviews, setClassReviews] = useState<DbReviewRow[]>([]);
+    const [manualSelectedStudentCode, setManualSelectedStudentCode] = useState<string>('');
 
-    // Xác thực danh tính sinh viên tại cổng khảo sát (Chống mạo danh MSSV)
-    const [authMode, setAuthMode] = useState<'IDENTIFIED' | 'ANONYMOUS'>('IDENTIFIED');
+    // Xác thực danh tính sinh viên tại cổng khảo sát (Định danh MSSV hoặc Khảo sát Ẩn danh)
+    const [authModeOverride, setAuthModeOverride] = useState<'IDENTIFIED' | 'ANONYMOUS' | null>(null);
     const [authMSSV, setAuthMSSV] = useState('');
-    const [authPassword, setAuthPassword] = useState('123456');
-    const [verifiedStudent, setVerifiedStudent] = useState<ClassStudentItem | null>(null);
+    const [manualVerifiedStudent, setManualVerifiedStudent] = useState<ClassStudentItem | null>(null);
+    const [identityCleared, setIdentityCleared] = useState(false);
     const [authError, setAuthError] = useState('');
 
     const [isLoading, setIsLoading] = useState(true);
@@ -84,25 +86,23 @@ function SurveyContent() {
     const [draftRestored, setDraftRestored] = useState<boolean>(false);
     const [activeQuestionId, setActiveQuestionId] = useState<number | null>(null);
 
-    // Khôi phục bản nháp khảo sát từ LocalStorage nếu có
-    useEffect(() => {
-        if (!selectedClassId) return;
-        try {
-            const rawDraft = localStorage.getItem(`survey_draft_${selectedClassId}`);
-            if (rawDraft) {
-                const parsed = JSON.parse(rawDraft);
-                if (parsed.answers && Object.keys(parsed.answers).length > 0) {
-                    setAnswers(parsed.answers);
-                    if (parsed.comment) setComment(parsed.comment);
-                    if (parsed.assetLocation) setAssetLocation(parsed.assetLocation);
-                    if (parsed.authMSSV) setAuthMSSV(parsed.authMSSV);
-                    setDraftRestored(true);
-                }
-            }
-        } catch (e) {
-            console.error('Lỗi khi đọc draft:', e);
+    const selectSurveyClass = (nextClassId: string | null) => {
+        setManualClassId(nextClassId);
+        if (!nextClassId) {
+            setClassData(null);
+            setCourseData(null);
+            setTeacherData(null);
+            setClassReviews([]);
         }
-    }, [selectedClassId]);
+        setManualSelectedStudentCode('');
+        setManualVerifiedStudent(null);
+        setIdentityCleared(false);
+        setAnswers({});
+        setComment('');
+        setAssetLocation('');
+        setDraftRestored(false);
+        setSubmitted(false);
+    };
 
     // Tự động lưu nháp câu trả lời vào LocalStorage
     useEffect(() => {
@@ -137,29 +137,40 @@ function SurveyContent() {
         setDraftRestored(false);
     };
 
-    // Sync selectedClassId with URL param if it changes
-    useEffect(() => {
-        if (queryClassId) {
-            setSelectedClassId(queryClassId);
-        }
-    }, [queryClassId]);
+    const [sessionStudentUser, setSessionStudentUser] = useState<{ code: string; name: string; email?: string } | null>(null);
 
-    // Initial load: Fetch all courses, teachers, and classes
+    // Initial load: Fetch all courses, teachers, classes, and current Supabase student session
     useEffect(() => {
         const loadInitialData = async () => {
             setIsLoading(true);
             try {
-                const [cRes, uRes, clsRes] = await Promise.all([
+                const [cRes, uRes, clsRes, sessionRes] = await Promise.all([
                     supabase.from('courses').select('*'),
                     supabase.from('app_users').select('*'),
-                    supabase.from('classes').select('*')
+                    supabase.from('classes').select('*'),
+                    supabase.auth.getSession()
                 ]);
 
-                setCourses(cRes.data || []);
-                setTeachers(uRes.data?.filter((u: any) => u.role === 'TEACHER') || []);
-                setStudentUsers(uRes.data?.filter((u: any) => u.role === 'STUDENT') || []);
-                setAllClasses(clsRes.data || []);
-            } catch (err: any) {
+                const usersList = (uRes.data || []) as AppUser[];
+                setCourses((cRes.data || []) as Course[]);
+                setTeachers(usersList.filter((u) => u.role === 'TEACHER'));
+                const loadedStudents = usersList.filter((u) => u.role === 'STUDENT');
+                setStudentUsers(loadedStudents);
+                setAllClasses((clsRes.data || []) as DbClassRow[]);
+
+                const authEmail = sessionRes.data?.session?.user?.email || '';
+                const matchedAppUser = usersList.find((u) => u.id === sessionRes.data?.session?.user?.id);
+                if (matchedAppUser?.role === 'STUDENT' && matchedAppUser.code) {
+                    setSessionStudentUser({ code: matchedAppUser.code, name: matchedAppUser.name, email: matchedAppUser.email });
+                } else if (authEmail.toLowerCase().endsWith('@sinhvien.dlu.edu.vn')) {
+                    const codeFromEmail = authEmail.split('@')[0];
+                    setSessionStudentUser({
+                        code: codeFromEmail,
+                        name: sessionRes.data?.session?.user?.user_metadata?.name || `Sinh viên ${codeFromEmail}`,
+                        email: authEmail
+                    });
+                }
+            } catch (err: unknown) {
                 console.error('Error loading data:', err);
                 setError('Không thể tải danh sách dữ liệu từ máy chủ.');
             } finally {
@@ -170,26 +181,17 @@ function SurveyContent() {
         loadInitialData();
     }, []);
 
-    // Load active class details when selectedClassId changes
+    // Load active class details & khôi phục bản nháp bất đồng bộ khi selectedClassId thay đổi
     useEffect(() => {
-        if (!selectedClassId) {
-            setClassData(null);
-            setCourseData(null);
-            setTeacherData(null);
-            setClassReviews([]);
-            setClassStudents([]);
-            setSelectedStudentCode('');
-            setAnswers({});
-            setComment('');
-            setSubmitted(false);
-            return;
-        }
+        if (!selectedClassId) return;
+        let cancelled = false;
 
         const fetchClassDetail = async () => {
             setIsLoading(true);
             setError('');
             try {
-                const { data: cData, error: cErr } = await supabase.from('classes').select('*').eq('id', selectedClassId).single();
+                const { data: cDataRaw, error: cErr } = await supabase.from('classes').select('*').eq('id', selectedClassId).single();
+                const cData = cDataRaw as DbClassRow | null;
                 if (cErr || !cData) throw new Error('Không tìm thấy thông tin lớp học này.');
 
                 const [crRes, tRes, revRes] = await Promise.all([
@@ -198,75 +200,110 @@ function SurveyContent() {
                     supabase.from('reviews').select('*').eq('class_id', selectedClassId)
                 ]);
 
+                if (cancelled) return;
                 setClassData(cData);
-                setCourseData(crRes.data || null);
-                setTeacherData(tRes.data || null);
-                setClassReviews(revRes.data || []);
-                setAnswers({});
-                setComment('');
+                setCourseData((crRes.data as Course | null) || null);
+                setTeacherData((tRes.data as AppUser | null) || null);
+                setClassReviews((revRes.data || []) as DbReviewRow[]);
+
+                let restored = false;
+                try {
+                    const rawDraft = localStorage.getItem(`survey_draft_${selectedClassId}`);
+                    if (rawDraft) {
+                        const parsed = JSON.parse(rawDraft) as {
+                            answers?: Record<number, number>;
+                            comment?: string;
+                            assetLocation?: string;
+                            authMSSV?: string;
+                        };
+                        if (parsed.answers && Object.keys(parsed.answers).length > 0) {
+                            setAnswers(parsed.answers);
+                            setComment(parsed.comment || '');
+                            setAssetLocation(parsed.assetLocation || '');
+                            if (parsed.authMSSV) setAuthMSSV(parsed.authMSSV);
+                            restored = true;
+                        }
+                    }
+                } catch (e) {
+                    console.error('Lỗi khi đọc draft:', e);
+                }
+
+                if (!restored) {
+                    setAnswers({});
+                    setComment('');
+                }
+                setDraftRestored(restored);
                 setSubmitted(false);
-            } catch (err: any) {
-                setError(err.message || 'Lỗi khi tải chi tiết khảo sát.');
+            } catch (err: unknown) {
+                if (!cancelled) {
+                    const msg = err instanceof Error ? err.message : 'Lỗi khi tải chi tiết khảo sát.';
+                    setError(msg);
+                }
             } finally {
-                setIsLoading(false);
+                if (!cancelled) setIsLoading(false);
             }
         };
 
         fetchClassDetail();
+        return () => {
+            cancelled = true;
+        };
     }, [selectedClassId]);
 
-    // Đồng bộ danh sách sinh viên lớp & tiến độ đánh giá
-    useEffect(() => {
-        if (!selectedClassId || !classData) {
-            setClassStudents([]);
-            return;
-        }
+    // Đồng bộ danh sách sinh viên lớp & tiến độ đánh giá (derived state via useMemo)
+    const classStudents = useMemo<ClassStudentItem[]>(() => {
+        if (!selectedClassId || !classData) return [];
         const count = classData.students_count || classData.studentsCount || 30;
-        const list = getClassStudents(selectedClassId, count, studentUsers, classReviews);
-        setClassStudents(list);
+        return getClassStudents(selectedClassId, count, studentUsers, classReviews);
+    }, [selectedClassId, classData, studentUsers, classReviews]);
 
-        // Tự động nhận diện sinh viên từ URL query hoặc từ tài khoản đang đăng nhập trong máy
-        let currentLoggedInUser: any = null;
-        if (typeof window !== 'undefined') {
-            try {
-                const storedUser = localStorage.getItem('currentUser');
-                if (storedUser) currentLoggedInUser = JSON.parse(storedUser);
-            } catch {}
-        }
+    // Tự động nhận diện sinh viên từ URL query hoặc phiên Supabase Auth đang đăng nhập
+    const autoIdentity = useMemo<{ student: ClassStudentItem; isLocked: boolean } | null>(() => {
+        if (!selectedClassId || !classData) return null;
+        const effectiveCode = (queryStudentCode || sessionStudentUser?.code || '').trim().toLowerCase();
+        if (!effectiveCode) return null;
 
-        const effectiveCode = (queryStudentCode || (currentLoggedInUser?.role === 'STUDENT' ? currentLoggedInUser.code : ''))?.trim().toLowerCase();
-        const effectiveName = queryStudentName || (currentLoggedInUser?.role === 'STUDENT' ? currentLoggedInUser.name : '');
+        const effectiveName = queryStudentName || sessionStudentUser?.name || '';
+        const found =
+            classStudents.find((s) => s.code.toLowerCase() === effectiveCode) ||
+            studentUsers.find((s) => s.code?.toLowerCase() === effectiveCode);
+        const matchedDbReview = classReviews.find(
+            (r) => String(r.ratings?.student_code || '').toLowerCase() === effectiveCode
+        );
 
-        if (effectiveCode) {
-            const found = list.find(s => s.code.toLowerCase() === effectiveCode) || 
-                          studentUsers.find(s => s.code?.toLowerCase() === effectiveCode);
-            if (found) {
-                const item: ClassStudentItem = {
-                    id: found.id || `student_${found.code}`,
-                    code: found.code,
-                    name: found.name || effectiveName || `Sinh viên ${found.code}`,
-                    email: found.email || `${found.code}@sinhvien.dlu.edu.vn`,
-                    hasSubmitted: Boolean(found.hasSubmitted),
-                    submittedAt: found.submittedAt,
-                    score: found.score
-                };
-                setVerifiedStudent(item);
-                setSelectedStudentCode(item.code);
-                setAuthMSSV(item.code);
-            } else {
-                const item: ClassStudentItem = {
-                    id: `student_${effectiveCode}`,
-                    code: effectiveCode,
-                    name: effectiveName || `Sinh viên ${effectiveCode}`,
-                    email: `${effectiveCode}@sinhvien.dlu.edu.vn`,
-                    hasSubmitted: false
-                };
-                setVerifiedStudent(item);
-                setSelectedStudentCode(item.code);
-                setAuthMSSV(item.code);
-            }
-        }
-    }, [selectedClassId, classData, studentUsers, classReviews, queryStudentCode, queryStudentName]);
+        const item: ClassStudentItem = found
+            ? {
+                  id: found.id || `student_${found.code}`,
+                  code: found.code || effectiveCode,
+                  name: found.name || effectiveName || `Sinh viên ${found.code}`,
+                  email: found.email || `${found.code}@sinhvien.dlu.edu.vn`,
+                  hasSubmitted: Boolean(('hasSubmitted' in found && found.hasSubmitted) || matchedDbReview),
+                  submittedAt: ('submittedAt' in found ? found.submittedAt : undefined) || matchedDbReview?.created_at,
+                  score: 'score' in found ? found.score : undefined
+              }
+            : {
+                  id: `student_${effectiveCode}`,
+                  code: effectiveCode,
+                  name: effectiveName || `Sinh viên ${effectiveCode}`,
+                  email: `${effectiveCode}@sinhvien.dlu.edu.vn`,
+                  hasSubmitted: Boolean(matchedDbReview),
+                  submittedAt: matchedDbReview?.created_at
+              };
+
+        return {
+            student: item,
+            isLocked: Boolean(queryStudentCode || sessionStudentUser?.code)
+        };
+    }, [selectedClassId, classData, classStudents, studentUsers, classReviews, queryStudentCode, queryStudentName, sessionStudentUser]);
+
+    const verifiedStudent = identityCleared
+        ? manualVerifiedStudent
+        : (manualVerifiedStudent ?? autoIdentity?.student ?? null);
+    const selectedStudentCode = identityCleared
+        ? manualSelectedStudentCode
+        : (manualSelectedStudentCode || autoIdentity?.student.code || '');
+    const isSessionStudentLocked = Boolean(!identityCleared && autoIdentity?.isLocked);
+    const authMode = authModeOverride ?? (queryStudentCode || autoIdentity ? 'IDENTIFIED' : 'ANONYMOUS');
 
     // Class questions configuration (supports either full 30 questions or customized questions by teacher/admin)
     const classQuestionsConfig = useMemo(() => {
@@ -286,7 +323,7 @@ function SurveyContent() {
 
     // TỐI ƯU TRẢI NGHIỆM: Hỗ trợ phím tắt số 1, 2, 3, 4, 5 & Tự động nhảy câu tiếp theo
     useEffect(() => {
-        if (!selectedClassId || !classData || classData.status === 'CLOSED' || submitted) return;
+        if (!selectedClassId || !classData || classData.status === 'CLOSED' || classData.status === 'CLOSED_SURVEY' || submitted) return;
 
         const handleKeyDown = (e: KeyboardEvent) => {
             const target = e.target as HTMLElement;
@@ -362,9 +399,9 @@ function SurveyContent() {
 
     const teacherNamesDisplay = useMemo(() => {
         if (!currentClassMeta || teachers.length === 0) return teacherData?.name || 'Chưa cập nhật';
-        const assignedTeachers = teachers.filter((t: any) => currentClassMeta.teacherIds.includes(t.id));
+        const assignedTeachers = teachers.filter((t) => currentClassMeta.teacherIds.includes(t.id));
         if (assignedTeachers.length > 0) {
-            return assignedTeachers.map((t: any) => t.name).join(', ');
+            return assignedTeachers.map((t) => t.name).join(', ');
         }
         return teacherData?.name || 'Chưa cập nhật';
     }, [currentClassMeta, teachers, teacherData]);
@@ -374,8 +411,8 @@ function SurveyContent() {
         return allClasses.map(cls => {
             const meta = getClassMeta(cls.id, cls.teacher_id, cls.code);
             const course = courses.find(c => c.id === cls.course_id);
-            const assignedTeachers = teachers.filter((t: any) => (meta.teacherIds || [cls.teacher_id]).includes(t.id));
-            const teacherNames = assignedTeachers.length > 0 ? assignedTeachers.map((t: any) => t.name).join(', ') : 'Chưa phân công';
+            const assignedTeachers = teachers.filter((t) => (meta.teacherIds || [cls.teacher_id]).includes(t.id));
+            const teacherNames = assignedTeachers.length > 0 ? assignedTeachers.map((t) => t.name).join(', ') : 'Chưa phân công';
             const resolved = resolveClassQuestions(meta);
 
             return {
@@ -405,45 +442,41 @@ function SurveyContent() {
         return classStudents.find(s => s.code === selectedStudentCode) || null;
     }, [selectedStudentCode, classStudents]);
 
-    // Xác thực tài khoản học viên (Chống mạo danh MSSV của bạn học)
+    // Xác thực MSSV đối chiếu danh sách lớp & kiểm tra trùng phiếu trên CSDL
     const handleVerifyStudent = () => {
         setAuthError('');
-        if (!authMSSV.trim()) {
-            setAuthError('Vui lòng chọn hoặc nhập Mã Sinh Viên (MSSV)!');
-            return;
-        }
-        if (!authPassword.trim()) {
-            setAuthError('Vui lòng nhập mật khẩu xác thực!');
+        const rawCode = authMSSV.trim();
+        if (!rawCode) {
+            setAuthError('Vui lòng nhập Mã Sinh Viên (MSSV)!');
             return;
         }
 
-        const mssvClean = authMSSV.trim().toLowerCase();
+        const mssvClean = rawCode.toLowerCase();
         const found = classStudents.find(s => s.code.toLowerCase() === mssvClean) || 
                       studentUsers.find(s => s.code?.toLowerCase() === mssvClean);
 
         if (!found) {
-            setAuthError(`Không tìm thấy sinh viên có MSSV "${authMSSV}" trong danh sách lớp!`);
+            setAuthError(`Không tìm thấy sinh viên có MSSV "${rawCode}" trong danh sách lớp này!`);
             return;
         }
 
-        // Mật khẩu sinh viên chuẩn hóa trong hệ thống là 123456
-        if (authPassword.trim() !== '123456') {
-            setAuthError('Mật khẩu không chính xác! (Mật khẩu cấp phát mặc định: 123456)');
-            return;
-        }
+        const matchedDbReview = classReviews.find(
+            (r) => String(r.ratings?.student_code || '').toLowerCase() === mssvClean
+        );
 
         const studentItem: ClassStudentItem = {
             id: found.id || `student_${found.code}`,
-            code: found.code,
+            code: found.code || rawCode,
             name: found.name,
             email: found.email,
-            hasSubmitted: Boolean(found.hasSubmitted),
-            submittedAt: found.submittedAt,
-            score: found.score
+            hasSubmitted: Boolean(('hasSubmitted' in found && found.hasSubmitted) || matchedDbReview),
+            submittedAt: ('submittedAt' in found ? found.submittedAt : undefined) || matchedDbReview?.created_at,
+            score: 'score' in found ? found.score : undefined
         };
 
-        setVerifiedStudent(studentItem);
-        setSelectedStudentCode(studentItem.code);
+        setIdentityCleared(false);
+        setManualVerifiedStudent(studentItem);
+        setManualSelectedStudentCode(studentItem.code);
         setAuthError('');
     };
 
@@ -555,9 +588,18 @@ function SurveyContent() {
             }
 
             setSubmitted(true);
-        } catch (err: any) {
+        } catch (err: unknown) {
             console.error('Submit error:', err);
-            alert('Đã có lỗi xảy ra khi nộp bài khảo sát. Vui lòng thử lại!');
+            const errObj = err as { message?: string; code?: string } | null;
+            const errMsg = String(errObj?.message || '').toLowerCase();
+            if (errObj?.code === '23505' || errMsg.includes('duplicate')) {
+                alert('Học viên có MSSV này đã nộp phiếu khảo sát cho lớp học này rồi!');
+                if (verifiedStudent) {
+                    setManualVerifiedStudent({ ...verifiedStudent, hasSubmitted: true });
+                }
+            } else {
+                alert('Đã có lỗi xảy ra khi nộp bài khảo sát. Vui lòng thử lại!');
+            }
         } finally {
             setSubmitting(false);
         }
@@ -582,7 +624,10 @@ function SurveyContent() {
                     </div>
                     <h2 className="text-2xl font-black text-slate-900 mb-2">Hoàn Tất Đánh Giá!</h2>
                     <p className="text-sm text-slate-600 mb-6 leading-relaxed">
-                        Cảm ơn bạn đã hoàn thành đầy đủ <b className="text-slate-800">{activeQuestions.length} câu hỏi</b> đánh giá cho lớp <b className="text-slate-800">{classData?.code}</b> ({courseData?.name}). Đánh giá của bạn được bảo mật hoàn toàn ẩn danh.
+                        Cảm ơn bạn đã hoàn thành đầy đủ <b className="text-slate-800">{activeQuestions.length} câu hỏi</b> đánh giá cho lớp <b className="text-slate-800">{classData?.code}</b> ({courseData?.name}).{' '}
+                        {authMode === 'IDENTIFIED' && verifiedStudent
+                            ? `Phiếu khảo sát đã được ghi nhận hoàn thành cho học viên ${verifiedStudent.name} (${verifiedStudent.code}).`
+                            : 'Đánh giá của bạn được gửi hoàn toàn ẩn danh và bảo mật.'}
                     </p>
 
                     <div className="space-y-3">
@@ -601,7 +646,7 @@ function SurveyContent() {
                         
                         <button 
                             onClick={() => {
-                                setSelectedClassId(null);
+                                selectSurveyClass(null);
                                 router.push('/survey');
                             }}
                             className="w-full flex items-center justify-center gap-2 py-2.5 px-4 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold text-xs transition"
@@ -632,7 +677,7 @@ function SurveyContent() {
                         </Link>
 
                         <div className="flex items-center gap-2">
-                            <img src="/logoitc.jpg" alt="ITC Logo" className="h-8 object-contain" />
+                            <Image src="/logoitc.jpg" alt="ITC Logo" width={32} height={32} unoptimized className="h-8 w-auto object-contain" />
                             <span className="hidden sm:inline-block font-black text-xs text-itc-800 uppercase tracking-wider">CỔNG KHẢO SÁT CHẤT LƯỢNG ĐÀO TẠO</span>
                         </div>
 
@@ -655,7 +700,7 @@ function SurveyContent() {
                                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                                     Khảo sát môn học ({activeQuestions.length} câu)
                                 </span>
-                                {verifiedStudent && (
+                                {authMode === 'IDENTIFIED' && verifiedStudent && (
                                     <span className="inline-flex items-center gap-1.5 bg-itc-50 text-itc-900 text-[11px] font-bold px-3 py-1 rounded-full border border-itc-200">
                                         <Icons.User className="w-3.5 h-3.5 text-itc-700" />
                                         Học viên: {verifiedStudent.name} ({verifiedStudent.code})
@@ -664,8 +709,16 @@ function SurveyContent() {
                                 <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-slate-100 text-slate-700">
                                     Niên khóa: {academicYear}
                                 </span>
-                                <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
-                                    Bảo mật hoàn toàn ẩn danh
+                                <span
+                                    className={`text-[11px] font-bold px-2.5 py-1 rounded-full border ${
+                                        authMode === 'IDENTIFIED' && verifiedStudent
+                                            ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
+                                            : 'bg-amber-50 text-amber-800 border-amber-200'
+                                    }`}
+                                >
+                                    {authMode === 'IDENTIFIED' && verifiedStudent
+                                        ? 'Định danh MSSV (Chống nộp trùng)'
+                                        : 'Bảo mật hoàn toàn ẩn danh'}
                                 </span>
                             </div>
 
@@ -704,6 +757,107 @@ function SurveyContent() {
                         </div>
                     </div>
 
+                    {!isClosed && (
+                        <div className="bg-white rounded-3xl shadow-xs border border-slate-200/90 p-4 sm:p-5 mb-6 space-y-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                    <h3 className="text-xs font-extrabold text-slate-800 uppercase tracking-wider">
+                                        Chế độ tham gia khảo sát
+                                    </h3>
+                                    <p className="text-[11px] text-slate-500">
+                                        Chọn khảo sát ẩn danh nhanh hoặc định danh MSSV để hệ thống ghi nhận hoàn thành cho lớp.
+                                    </p>
+                                </div>
+                                <div className="flex bg-slate-100 p-1 rounded-xl border border-slate-200">
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setAuthModeOverride('ANONYMOUS');
+                                            setAuthError('');
+                                        }}
+                                        className={`px-3 py-1.5 text-xs font-bold rounded-lg transition ${
+                                            authMode === 'ANONYMOUS'
+                                                ? 'bg-white text-itc-900 shadow-2xs'
+                                                : 'text-slate-500 hover:text-slate-800'
+                                        }`}
+                                    >
+                                        Khảo sát Ẩn danh
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setAuthModeOverride('IDENTIFIED')}
+                                        className={`px-3 py-1.5 text-xs font-bold rounded-lg transition ${
+                                            authMode === 'IDENTIFIED'
+                                                ? 'bg-white text-itc-900 shadow-2xs'
+                                                : 'text-slate-500 hover:text-slate-800'
+                                        }`}
+                                    >
+                                        Định danh MSSV
+                                    </button>
+                                </div>
+                            </div>
+
+                            {authMode === 'IDENTIFIED' && (
+                                <div className="pt-2 border-t border-slate-100">
+                                    {verifiedStudent ? (
+                                        <div className="flex flex-wrap items-center justify-between gap-2 bg-emerald-50/70 border border-emerald-200 rounded-2xl px-3.5 py-2.5 text-xs">
+                                            <div className="flex items-center gap-2 text-emerald-900 font-semibold">
+                                                <Icons.CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
+                                                <span>
+                                                    Đã xác nhận: <b>{verifiedStudent.name}</b> ({verifiedStudent.code})
+                                                </span>
+                                            </div>
+                                            {!isSessionStudentLocked && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setIdentityCleared(true);
+                                                        setManualVerifiedStudent(null);
+                                                        setManualSelectedStudentCode('');
+                                                    }}
+                                                    className="text-[11px] font-bold text-itc-700 hover:underline"
+                                                >
+                                                    Đổi MSSV khác
+                                                </button>
+                                            )}
+                                        </div>
+                                    ) : (
+                                        <div className="space-y-2">
+                                            <div className="flex flex-col sm:flex-row gap-2">
+                                                <input
+                                                    type="text"
+                                                    value={authMSSV}
+                                                    onChange={(e) => setAuthMSSV(e.target.value)}
+                                                    onKeyDown={(e) => {
+                                                        if (e.key === 'Enter') {
+                                                            e.preventDefault();
+                                                            handleVerifyStudent();
+                                                        }
+                                                    }}
+                                                    placeholder="Nhập Mã số sinh viên có trong danh sách lớp (VD: 2110452)"
+                                                    className="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold text-slate-800 outline-none focus:border-itc-500"
+                                                />
+                                                <button
+                                                    type="button"
+                                                    onClick={handleVerifyStudent}
+                                                    className="px-4 py-2 bg-itc-800 hover:bg-itc-900 text-white rounded-xl text-xs font-bold transition shrink-0"
+                                                >
+                                                    Xác nhận MSSV
+                                                </button>
+                                            </div>
+                                            {authError && (
+                                                <p className="text-[11px] font-semibold text-rose-600 flex items-center gap-1">
+                                                    <Icons.AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                                                    {authError}
+                                                </p>
+                                            )}
+                                        </div>
+                                    )}
+                                </div>
+                            )}
+                        </div>
+                    )}
+
                     {isClosed ? (
                         <div className="bg-white p-8 rounded-3xl shadow-sm border border-slate-200 text-center">
                             <div className="w-16 h-16 bg-slate-100 rounded-full flex items-center justify-center mx-auto mb-4 text-slate-400">
@@ -715,7 +869,7 @@ function SurveyContent() {
                             </p>
                             <button 
                                 onClick={() => {
-                                    setSelectedClassId(null);
+                                    selectSurveyClass(null);
                                     router.push('/survey');
                                 }}
                                 className="px-5 py-2.5 bg-itc-800 text-white rounded-xl font-bold text-xs hover:bg-itc-900 transition"
@@ -1285,24 +1439,80 @@ function SurveyContent() {
         );
     }
 
-    // Default view: Prompt to use student schedule
+    // Default view: Class Selection Portal + Prompt to use student schedule
     return (
-        <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-4">
-            <div className="bg-white rounded-3xl border border-slate-200 p-8 max-w-md w-full text-center shadow-xs space-y-4">
-                <div className="w-16 h-16 bg-itc-50 text-itc-800 rounded-2xl flex items-center justify-center mx-auto">
-                    <Icons.BookOpen className="w-8 h-8 text-itc-800" />
+        <div className="min-h-screen bg-slate-50 py-10 px-4 font-sans">
+            <div className="max-w-3xl mx-auto space-y-6">
+                {error && (
+                    <div className="bg-rose-50 border border-rose-200 text-rose-800 rounded-2xl p-4 text-xs font-semibold flex items-center gap-2.5 shadow-2xs">
+                        <Icons.AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                        <span>{error}</span>
+                    </div>
+                )}
+
+                <div className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 text-center shadow-xs space-y-4">
+                    <div className="w-16 h-16 bg-itc-50 text-itc-800 rounded-2xl flex items-center justify-center mx-auto">
+                        <Icons.BookOpen className="w-8 h-8 text-itc-800" />
+                    </div>
+                    <h2 className="text-lg font-black text-slate-900">Cổng Khảo sát Chất lượng Đào tạo ITC</h2>
+                    <p className="text-xs text-slate-600 leading-relaxed max-w-lg mx-auto">
+                        Học viên có thể chọn trực tiếp lớp đang mở khảo sát bên dưới, hoặc bấm <b>&quot;Làm khảo sát ngay&quot;</b> từ thời khóa biểu trong tài khoản cá nhân.
+                    </p>
+                    <div className="pt-1">
+                        <Link 
+                            href="/"
+                            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-itc-800 hover:bg-itc-900 text-white text-xs font-bold rounded-xl shadow-xs transition"
+                        >
+                            <Icons.ArrowLeft className="w-4 h-4" /> Quay về Thời khóa biểu sinh viên
+                        </Link>
+                    </div>
                 </div>
-                <h2 className="text-lg font-black text-slate-900">Khảo sát theo Thời khóa biểu</h2>
-                <p className="text-xs text-slate-600 leading-relaxed">
-                    Mỗi học viên có thời khóa biểu và các lớp cần đánh giá riêng trong tài khoản. Vui lòng bấm vào nút <b>"Làm khảo sát ngay"</b> tại môn học tương ứng trên thời khóa biểu của bạn để vào làm bài.
-                </p>
-                <div className="pt-2">
-                    <Link 
-                        href="/"
-                        className="inline-flex items-center justify-center gap-2 w-full px-5 py-2.5 bg-itc-800 hover:bg-itc-900 text-white text-xs font-bold rounded-xl shadow-xs transition"
-                    >
-                        <Icons.ArrowLeft className="w-4 h-4" /> Quay về Thời khóa biểu sinh viên
-                    </Link>
+
+                <div className="bg-white rounded-3xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <h3 className="text-sm font-extrabold text-slate-800">
+                            Danh sách lớp đào tạo ({openClasses.length})
+                        </h3>
+                        <div className="relative w-full sm:w-72">
+                            <Icons.Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                            <input
+                                type="text"
+                                value={searchKeyword}
+                                onChange={(e) => setSearchKeyword(e.target.value)}
+                                placeholder="Tìm mã lớp, môn học, giảng viên..."
+                                className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-9 pr-3 py-2 text-xs font-medium text-slate-800 outline-none focus:border-itc-500"
+                            />
+                        </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {openClasses.map((cls) => {
+                            const isOpen = cls.status === 'OPEN_SURVEY' || cls.status === 'OPEN';
+                            return (
+                                <button
+                                    key={cls.id}
+                                    type="button"
+                                    onClick={() => selectSurveyClass(cls.id)}
+                                    className="text-left p-4 rounded-2xl border border-slate-200 hover:border-itc-500 hover:bg-itc-50/30 transition space-y-1.5"
+                                >
+                                    <div className="flex items-center justify-between gap-2">
+                                        <span className="font-black text-xs text-itc-900">{cls.code}</span>
+                                        <span
+                                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                                isOpen
+                                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                                    : 'bg-slate-100 text-slate-500 border-slate-200'
+                                            }`}
+                                        >
+                                            {isOpen ? 'Đang mở' : 'Đã đóng'}
+                                        </span>
+                                    </div>
+                                    <div className="text-xs font-bold text-slate-800 line-clamp-1">{cls.courseName}</div>
+                                    <div className="text-[11px] text-slate-500 line-clamp-1">GV: {cls.teacherNames}</div>
+                                </button>
+                            );
+                        })}
+                    </div>
                 </div>
             </div>
         </div>

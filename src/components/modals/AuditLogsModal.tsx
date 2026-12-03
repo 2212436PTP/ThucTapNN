@@ -9,7 +9,7 @@ interface AuditLogsModalProps {
 }
 
 export const AuditLogsModal: React.FC<AuditLogsModalProps> = ({ onClose }) => {
-    const [logs, setLogs] = useState<AuditLogItem[]>([]);
+    const [logs, setLogs] = useState<AuditLogItem[]>(() => getAuditLogs());
     const [selectedRole, setSelectedRole] = useState<string>('ALL');
     const [selectedAction, setSelectedAction] = useState<string>('ALL');
     const [searchQuery, setSearchQuery] = useState<string>('');
@@ -19,7 +19,9 @@ export const AuditLogsModal: React.FC<AuditLogsModalProps> = ({ onClose }) => {
     };
 
     useEffect(() => {
-        reloadLogs();
+        const handleSync = () => setLogs(getAuditLogs());
+        window.addEventListener('audit_logs_updated', handleSync);
+        return () => window.removeEventListener('audit_logs_updated', handleSync);
     }, []);
 
     // Filtered logs

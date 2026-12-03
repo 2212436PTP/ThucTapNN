@@ -1,20 +1,39 @@
 "use client";
 
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { Icons } from '../ui/Icons';
+import { getAuthHeaders } from '../../lib/supabaseClient';
+import { calculateReviewAvg, matchesReviewFilters, ReviewRatingsMap } from '../../lib/reviewMetrics';
+import { AppStats, ClassInfo, Course, DbReviewRow, Review, Teacher } from '../../types';
+
+function formatReportDateTime(dateStr?: string): string {
+    if (!dateStr) return 'Mới đây';
+    try {
+        const d = new Date(dateStr);
+        if (isNaN(d.getTime())) return dateStr;
+        return d.toLocaleString('vi-VN', {
+            hour: '2-digit',
+            minute: '2-digit',
+            day: '2-digit',
+            month: '2-digit',
+            year: 'numeric'
+        });
+    } catch {
+        return dateStr;
+    }
+}
 
 interface ReportModalProps {
-    stats: any;
-    classes?: any[];
-    courses?: any[];
-    teachers?: any[];
-    reviews?: any[];
+    stats: AppStats;
+    classes?: ClassInfo[];
+    courses?: Course[];
+    teachers?: Teacher[];
+    reviews?: Review[];
     warningThreshold: number;
     onClose: () => void;
 }
 
 export const ReportModal = ({ 
-    stats, 
     classes = [], 
     courses = [], 
     teachers = [], 
@@ -34,14 +53,112 @@ export const ReportModal = ({
     const [startDate, setStartDate] = useState<string>(''); // YYYY-MM-DD
     const [endDate, setEndDate] = useState<string>(''); // YYYY-MM-DD
 
-    // PHÂN TRANG (PAGINATION)
+    // PHÂN TRANG (PAGINATION - Client hoặc API /api/reviews/paginate)
     const [currentPage, setCurrentPage] = useState<number>(1);
     const [pageSize, setPageSize] = useState<number>(10); // 10, 20, 50, hoặc 0 (Tất cả)
+    const [useServerPagination, setUseServerPagination] = useState<boolean>(false);
+    const [serverReviews, setServerReviews] = useState<DbReviewRow[] | null>(null);
+    const [serverPagination, setServerPagination] = useState<{
+        page: number;
+        pageSize: number;
+        totalCount: number;
+        totalPages: number;
+    } | null>(null);
+    const [isFetchingServerPage, setIsFetchingServerPage] = useState<boolean>(false);
+    const [serverError, setServerError] = useState<string>('');
 
-    // Tự động quay về trang 1 khi người dùng đổi tiêu chí lọc hoặc tìm kiếm
+    // Tải dữ liệu phân trang từ Backend API (/api/reviews/paginate) khi bật chế độ Truy vấn máy chủ
     useEffect(() => {
+        if (!useServerPagination) return;
+        let cancelled = false;
+
+        const fetchServerPage = async () => {
+            setIsFetchingServerPage(true);
+            setServerError('');
+            try {
+                const effectivePageSize = pageSize > 0 ? pageSize : 10;
+                const params = new URLSearchParams({
+                    page: String(currentPage),
+                    pageSize: String(effectivePageSize),
+                    warningThreshold: String(warningThreshold)
+                });
+                if (selectedCourseId && selectedCourseId !== 'ALL') {
+                    params.set('courseId', selectedCourseId);
+                }
+                if (selectedClassId && selectedClassId !== 'ALL') {
+                    params.set('classId', selectedClassId);
+                }
+                if (selectedTeacherId && selectedTeacherId !== 'ALL') {
+                    params.set('teacherId', selectedTeacherId);
+                }
+                if (selectedSemester && selectedSemester !== 'ALL') {
+                    params.set('semester', selectedSemester);
+                }
+                if (selectedRatingFilter && selectedRatingFilter !== 'ALL') {
+                    params.set('ratingFilter', selectedRatingFilter);
+                }
+                if (searchKeyword.trim()) {
+                    params.set('search', searchKeyword.trim());
+                }
+                if (startDate) params.set('startDate', startDate);
+                if (endDate) params.set('endDate', endDate);
+
+                const headers = await getAuthHeaders();
+                const res = await fetch(`/api/reviews/paginate?${params.toString()}`, { headers });
+                const payload = await res.json();
+                if (!res.ok) {
+                    throw new Error(payload?.error || `HTTP ${res.status}`);
+                }
+                if (!cancelled) {
+                    setServerReviews(Array.isArray(payload.data) ? payload.data : []);
+                    setServerPagination(payload.pagination || null);
+                }
+            } catch (err: unknown) {
+                if (!cancelled) {
+                    const msg = err instanceof Error ? err.message : 'Lỗi kết nối API phân trang';
+                    setServerError(msg);
+                    setServerReviews([]);
+                }
+            } finally {
+                if (!cancelled) setIsFetchingServerPage(false);
+            }
+        };
+
+        fetchServerPage();
+        return () => {
+            cancelled = true;
+        };
+    }, [
+        useServerPagination,
+        currentPage,
+        pageSize,
+        selectedCourseId,
+        selectedClassId,
+        selectedTeacherId,
+        selectedSemester,
+        selectedRatingFilter,
+        searchKeyword,
+        startDate,
+        endDate,
+        warningThreshold
+    ]);
+
+    const updateFilter = (setter: React.Dispatch<React.SetStateAction<string>>, value: string) => {
+        setter(value);
         setCurrentPage(1);
-    }, [selectedCourseId, selectedClassId, selectedTeacherId, selectedRatingFilter, selectedSemester, startDate, endDate, searchKeyword]);
+    };
+
+    const resetAllFilters = () => {
+        setSelectedCourseId('ALL');
+        setSelectedClassId('ALL');
+        setSelectedTeacherId('ALL');
+        setSelectedRatingFilter('ALL');
+        setSelectedSemester('ALL');
+        setStartDate('');
+        setEndDate('');
+        setSearchKeyword('');
+        setCurrentPage(1);
+    };
 
     // Xử lý liên kết 2 chiều thông minh giữa Môn học và Lớp học
     const handleCourseChange = (courseId: string) => {
@@ -52,6 +169,7 @@ export const ReportModal = ({
                 setSelectedClassId('ALL');
             }
         }
+        setCurrentPage(1);
     };
 
     const handleClassChange = (classId: string) => {
@@ -62,6 +180,7 @@ export const ReportModal = ({
                 setSelectedCourseId(cls.courseId);
             }
         }
+        setCurrentPage(1);
     };
 
     // Danh sách lớp học lọc theo môn học đã chọn
@@ -84,127 +203,82 @@ export const ReportModal = ({
     }, [classes]);
 
     // Helper: Tìm tên giảng viên phụ trách theo lớp
-    const getTeacherNamesByClass = (classItem: any) => {
+    const getTeacherNamesByClass = useCallback((classItem?: ClassInfo) => {
         if (!classItem) return 'Chưa phân công';
         const assignedIds = classItem.teacherIds || (classItem.teacherId ? [classItem.teacherId] : []);
-        const assigned = teachers.filter((t: any) => assignedIds.includes(t.id));
-        if (assigned.length > 0) return assigned.map((t: any) => t.name).join(', ');
-        const single = teachers.find((t: any) => t.id === classItem.teacherId);
+        const assigned = teachers.filter((t) => assignedIds.includes(t.id));
+        if (assigned.length > 0) return assigned.map((t) => t.name).join(', ');
+        const single = teachers.find((t) => t.id === classItem.teacherId);
         return single ? single.name : 'Chưa phân công';
-    };
+    }, [teachers]);
 
-    // Helper: Định dạng thời gian dễ đọc (HH:mm ngày DD/MM/YYYY)
-    const formatDateTime = (dateStr?: string) => {
-        if (!dateStr) return 'Mới đây';
-        try {
-            const d = new Date(dateStr);
-            if (isNaN(d.getTime())) return dateStr;
-            return d.toLocaleString('vi-VN', {
-                hour: '2-digit',
-                minute: '2-digit',
-                day: '2-digit',
-                month: '2-digit',
-                year: 'numeric'
-            });
-        } catch {
-            return dateStr;
-        }
-    };
+    // Helper dùng chung: Chuẩn hóa bản ghi review (Client hoặc Server snake_case)
+    const enrichReviewRecord = useCallback((r: Review | DbReviewRow) => {
+        const classId = r.classId || r.class_id || '';
+        const createdAt = r.createdAt || r.created_at || '';
+        const isEscalated = r.isEscalated ?? r.is_escalated;
+        const cls = classes.find(c => c.id === classId);
+        const course = courses.find(cr => cr.id === cls?.courseId);
+        const teacherName = getTeacherNamesByClass(cls);
+        const avg = calculateReviewAvg(r.ratings as ReviewRatingsMap | undefined);
+        const assignedTeacherIds = cls?.teacherIds || (cls?.teacherId ? [cls.teacherId] : []);
 
-    // Helper: Tính điểm trung bình 1 bài review (Chỉ tính các câu hỏi Likert 1-5 sao, loại bỏ hoàn toàn MSSV/tên/meta)
-    const calculateReviewAvg = (ratings: Record<string, any>) => {
-        if (!ratings) return 5.0;
-        const vals = Object.entries(ratings)
-            .filter(([k]) => {
-                if (['student_code', 'student_name', 'studentCode', 'studentName', 'mssv', 'name', 'submitted_at', 'submittedAt', 'timestamp', 'comment', 'assetLocation', 'role', 'class_id', 'classId'].includes(k)) return false;
-                if (k.startsWith('group_') || k.startsWith('student_') || k.startsWith('meta_')) return false;
-                return true;
-            })
-            .map(([, v]) => typeof v === 'number' ? v : parseFloat(String(v)))
-            .filter(v => !isNaN(v) && v >= 1 && v <= 5);
-        if (vals.length === 0) return 5.0;
-        return Number((vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1));
-    };
+        return {
+            ...r,
+            classId,
+            createdAt,
+            isEscalated,
+            comment: r.comment || '',
+            teacherNote: r.teacherNote ?? ('teacher_note' in r ? r.teacher_note : undefined),
+            actionNote: r.actionNote ?? ('action_note' in r ? r.action_note : '') ?? '',
+            classCode: cls?.code || 'Chưa rõ',
+            className: cls?.code || 'Chưa rõ',
+            courseId: cls?.courseId,
+            room: cls?.room || 'Phòng học',
+            courseName: course?.name || 'Môn học',
+            academicYear: cls?.academicYear || '2025-2026 - HK1',
+            teacherName,
+            assignedTeacherIds,
+            avgScore: avg,
+            formattedTime: formatReportDateTime(createdAt)
+        };
+    }, [classes, courses, getTeacherNamesByClass]);
 
     // DỮ LIỆU ĐÁNH GIÁ (REVIEWS) ĐÃ LỌC
     const filteredReviews = useMemo(() => {
-        return reviews.map(r => {
-            const cls = classes.find(c => c.id === r.classId);
-            const course = courses.find(cr => cr.id === cls?.courseId);
-            const teacherName = getTeacherNamesByClass(cls);
-            const avg = calculateReviewAvg(r.ratings);
-            const assignedTeacherIds = cls?.teacherIds || (cls?.teacherId ? [cls.teacherId] : []);
+        return reviews.map(enrichReviewRecord).filter((r) =>
+            matchesReviewFilters(r, {
+                searchKeyword,
+                courseId: selectedCourseId,
+                classId: selectedClassId,
+                teacherId: selectedTeacherId,
+                semester: selectedSemester,
+                ratingFilter: selectedRatingFilter,
+                startDate,
+                endDate,
+                warningThreshold
+            })
+        );
+    }, [reviews, enrichReviewRecord, selectedCourseId, selectedClassId, selectedTeacherId, selectedRatingFilter, selectedSemester, startDate, endDate, warningThreshold, searchKeyword]);
 
-            return {
-                ...r,
-                classCode: cls?.code || 'Chưa rõ',
-                className: cls?.code || 'Chưa rõ',
-                courseId: cls?.courseId,
-                room: cls?.room || 'Phòng học',
-                courseName: course?.name || 'Môn học',
-                academicYear: cls?.academicYear || '2025-2026 - HK1',
-                teacherName,
-                assignedTeacherIds,
-                avgScore: avg,
-                formattedTime: formatDateTime(r.createdAt || r.created_at)
-            };
-        }).filter(r => {
-            // Lọc theo Từ khóa tìm kiếm (Mã lớp, Giảng viên, Môn học, Phòng máy, Ý kiến)
-            if (searchKeyword.trim()) {
-                const kw = searchKeyword.toLowerCase().trim();
-                const matchClass = r.classCode.toLowerCase().includes(kw);
-                const matchCourse = r.courseName.toLowerCase().includes(kw);
-                const matchTeacher = r.teacherName.toLowerCase().includes(kw);
-                const matchRoom = (r.room || '').toLowerCase().includes(kw);
-                const matchComment = (r.comment || '').toLowerCase().includes(kw);
-                if (!matchClass && !matchCourse && !matchTeacher && !matchRoom && !matchComment) return false;
-            }
+    // PHÂN TRANG DANH SÁCH KHẢO SÁT HỌC VIÊN (Hỗ trợ cả Client và API máy chủ)
+    const enrichedServerReviews = useMemo(() => {
+        if (!useServerPagination || !serverReviews) return [];
+        return serverReviews.map(enrichReviewRecord);
+    }, [useServerPagination, serverReviews, enrichReviewRecord]);
 
-            // Lọc theo Môn học
-            if (selectedCourseId !== 'ALL' && r.courseId !== selectedCourseId) return false;
-
-            // Lọc theo Lớp
-            if (selectedClassId !== 'ALL' && r.classId !== selectedClassId) return false;
-
-            // Lọc theo Giảng viên
-            if (selectedTeacherId !== 'ALL' && !r.assignedTeacherIds.includes(selectedTeacherId)) return false;
-
-            // Lọc theo Học kỳ
-            if (selectedSemester !== 'ALL' && r.academicYear !== selectedSemester) return false;
-
-            // Lọc theo Khoảng thời gian đánh giá (Từ ngày ... Đến ngày ...)
-            if (startDate) {
-                const revTime = new Date(r.createdAt || r.created_at || 0).getTime();
-                const startObj = new Date(startDate + 'T00:00:00');
-                if (!isNaN(revTime) && revTime < startObj.getTime()) return false;
-            }
-
-            if (endDate) {
-                const revTime = new Date(r.createdAt || r.created_at || 0).getTime();
-                const endObj = new Date(endDate + 'T23:59:59.999');
-                if (!isNaN(revTime) && revTime > endObj.getTime()) return false;
-            }
-
-            // Lọc theo Số sao
-            if (selectedRatingFilter === 'ALERT') {
-                return r.avgScore < warningThreshold || r.isEscalated;
-            } else if (selectedRatingFilter !== 'ALL') {
-                const targetStar = parseInt(selectedRatingFilter);
-                return Math.floor(r.avgScore) === targetStar;
-            }
-
-            return true;
-        });
-    }, [reviews, classes, courses, teachers, selectedCourseId, selectedClassId, selectedTeacherId, selectedRatingFilter, selectedSemester, startDate, endDate, warningThreshold, searchKeyword]);
-
-    // PHÂN TRANG DANH SÁCH KHẢO SÁT HỌC VIÊN
-    const totalReviewItems = filteredReviews.length;
-    const totalReviewPages = pageSize === 0 ? 1 : Math.max(1, Math.ceil(totalReviewItems / pageSize));
+    const totalReviewItems = useServerPagination
+        ? (serverPagination?.totalCount ?? enrichedServerReviews.length)
+        : filteredReviews.length;
+    const totalReviewPages = useServerPagination
+        ? Math.max(1, serverPagination?.totalPages ?? 1)
+        : (pageSize === 0 ? 1 : Math.max(1, Math.ceil(totalReviewItems / pageSize)));
     const paginatedReviews = useMemo(() => {
+        if (useServerPagination) return enrichedServerReviews;
         if (pageSize === 0) return filteredReviews;
         const from = (currentPage - 1) * pageSize;
         return filteredReviews.slice(from, from + pageSize);
-    }, [filteredReviews, currentPage, pageSize]);
+    }, [useServerPagination, enrichedServerReviews, filteredReviews, currentPage, pageSize]);
 
     // TÍNH TOÁN KPI ĐỘNG THEO BỘ LỌC ĐANG CHỌN
     const activeStats = useMemo(() => {
@@ -646,14 +720,14 @@ export const ReportModal = ({
                             <input
                                 type="text"
                                 value={searchKeyword}
-                                onChange={e => setSearchKeyword(e.target.value)}
+                                onChange={e => updateFilter(setSearchKeyword, e.target.value)}
                                 placeholder="Tìm kiếm nhanh theo mã lớp (VD: 2027), tên môn học, giảng viên, phòng lab, ý kiến học viên..."
                                 className="w-full bg-white border border-slate-200 rounded-xl pl-9 pr-9 py-2 text-xs font-semibold text-slate-800 placeholder-slate-400 focus:outline-none focus:border-itc-500 shadow-2xs"
                             />
                             {searchKeyword && (
                                 <button
                                     type="button"
-                                    onClick={() => setSearchKeyword('')}
+                                    onClick={() => updateFilter(setSearchKeyword, '')}
                                     className="absolute right-2.5 top-1/2 -translate-y-1/2 w-4 h-4 rounded-full bg-slate-200 text-slate-600 hover:bg-slate-300 flex items-center justify-center text-[10px] font-bold"
                                     title="Xóa tìm kiếm"
                                 >
@@ -711,7 +785,7 @@ export const ReportModal = ({
                             <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Lọc theo Giảng viên:</label>
                             <select
                                 value={selectedTeacherId}
-                                onChange={e => setSelectedTeacherId(e.target.value)}
+                                onChange={e => updateFilter(setSelectedTeacherId, e.target.value)}
                                 className="w-full bg-white border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs font-bold text-slate-800 focus:border-itc-500 outline-none"
                             >
                                 <option value="ALL">Tất cả giảng viên ({teachers.length})</option>
@@ -726,7 +800,7 @@ export const ReportModal = ({
                             <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Đánh giá số sao:</label>
                             <select
                                 value={selectedRatingFilter}
-                                onChange={e => setSelectedRatingFilter(e.target.value)}
+                                onChange={e => updateFilter(setSelectedRatingFilter, e.target.value)}
                                 className="w-full bg-white border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs font-bold text-slate-800 focus:border-itc-500 outline-none"
                             >
                                 <option value="ALL">Tất cả mức đánh giá (1 - 5 sao)</option>
@@ -744,7 +818,7 @@ export const ReportModal = ({
                             <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Học kỳ / Niên khóa:</label>
                             <select
                                 value={selectedSemester}
-                                onChange={e => setSelectedSemester(e.target.value)}
+                                onChange={e => updateFilter(setSelectedSemester, e.target.value)}
                                 className="w-full bg-white border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs font-bold text-slate-800 focus:border-itc-500 outline-none"
                             >
                                 <option value="ALL">Tất cả học kỳ</option>
@@ -766,7 +840,7 @@ export const ReportModal = ({
                                 <input
                                     type="date"
                                     value={startDate}
-                                    onChange={e => setStartDate(e.target.value)}
+                                    onChange={e => updateFilter(setStartDate, e.target.value)}
                                     className="bg-white border border-slate-200 rounded-lg px-2 py-1 text-xs font-semibold text-slate-800 focus:border-itc-500 outline-none"
                                 />
                             </div>
@@ -779,7 +853,7 @@ export const ReportModal = ({
                                 <input
                                     type="date"
                                     value={endDate}
-                                    onChange={e => setEndDate(e.target.value)}
+                                    onChange={e => updateFilter(setEndDate, e.target.value)}
                                     className="bg-white border border-slate-200 rounded-lg px-2 py-1 text-xs font-semibold text-slate-800 focus:border-itc-500 outline-none"
                                 />
                             </div>
@@ -788,7 +862,7 @@ export const ReportModal = ({
                             {(startDate || endDate) && (
                                 <button
                                     type="button"
-                                    onClick={() => { setStartDate(''); setEndDate(''); }}
+                                    onClick={() => { setStartDate(''); setEndDate(''); setCurrentPage(1); }}
                                     className="py-1 px-2.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold transition flex items-center gap-1"
                                     title="Xóa bộ lọc khoảng ngày để xem toàn bộ"
                                 >
@@ -808,16 +882,7 @@ export const ReportModal = ({
                             {(selectedCourseId !== 'ALL' || selectedClassId !== 'ALL' || selectedTeacherId !== 'ALL' || selectedRatingFilter !== 'ALL' || selectedSemester !== 'ALL' || startDate || endDate || searchKeyword) && (
                                 <button
                                     type="button"
-                                    onClick={() => {
-                                        setSelectedCourseId('ALL');
-                                        setSelectedClassId('ALL');
-                                        setSelectedTeacherId('ALL');
-                                        setSelectedRatingFilter('ALL');
-                                        setSelectedSemester('ALL');
-                                        setStartDate('');
-                                        setEndDate('');
-                                        setSearchKeyword('');
-                                    }}
+                                    onClick={resetAllFilters}
                                     className="text-[11px] text-itc-700 hover:text-itc-900 font-bold hover:underline transition-colors flex items-center gap-1"
                                     title="Khôi phục tất cả bộ lọc về mặc định"
                                 >
@@ -878,16 +943,57 @@ export const ReportModal = ({
                     <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
                         <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap justify-between items-center gap-2">
                             <div>
-                                <h4 className="font-bold text-slate-800 text-xs sm:text-sm">
-                                    Danh sách Phiếu khảo sát học viên ({filteredReviews.length} lượt)
+                                <h4 className="font-bold text-slate-800 text-xs sm:text-sm flex items-center gap-2">
+                                    <span>
+                                        Danh sách Phiếu khảo sát học viên ({totalReviewItems} lượt)
+                                    </span>
+                                    {useServerPagination && (
+                                        <span className="text-[10px] font-extrabold bg-indigo-100 text-indigo-800 border border-indigo-200 px-2 py-0.5 rounded-full">
+                                            API Máy chủ (/api/reviews/paginate)
+                                        </span>
+                                    )}
                                 </h4>
                                 <p className="text-[11px] text-slate-500 mt-0.5">
-                                    Đang lọc: <span className="font-semibold text-itc-900">{filterTitleText}</span>
+                                    {useServerPagination
+                                        ? 'Đang phân trang trực tiếp từ PostgreSQL qua REST API (đầy đủ 8 tiêu chí lọc).'
+                                        : <>Đang lọc: <span className="font-semibold text-itc-900">{filterTitleText}</span></>}
                                 </p>
+                            </div>
+
+                            <div className="flex items-center gap-2">
+                                {isFetchingServerPage && (
+                                    <span className="text-[11px] text-indigo-600 font-bold flex items-center gap-1">
+                                        <Icons.Loader className="w-3.5 h-3.5 animate-spin" /> Đang truy vấn API...
+                                    </span>
+                                )}
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        const next = !useServerPagination;
+                                        setUseServerPagination(next);
+                                        if (next && pageSize === 0) setPageSize(10);
+                                        setCurrentPage(1);
+                                    }}
+                                    className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition flex items-center gap-1.5 ${
+                                        useServerPagination
+                                            ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
+                                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                                    }`}
+                                    title="Chuyển đổi giữa lọc cục bộ và phân trang trực tiếp từ REST API /api/reviews/paginate"
+                                >
+                                    <Icons.Sliders className="w-3.5 h-3.5" />
+                                    {useServerPagination ? 'Đang dùng API Máy chủ' : 'Truy vấn phân trang API'}
+                                </button>
                             </div>
                         </div>
 
-                        {filteredReviews.length > 0 ? (
+                        {useServerPagination && serverError && (
+                            <div className="mx-4 mt-3 p-2.5 bg-rose-50 border border-rose-200 rounded-xl text-rose-700 text-xs font-medium">
+                                Lỗi API phân trang: {serverError}
+                            </div>
+                        )}
+
+                        {paginatedReviews.length > 0 ? (
                             <div className="max-h-[380px] overflow-y-auto">
                                 <table className="w-full text-left border-collapse">
                                     <thead className="bg-slate-100/90 sticky top-0 z-10 text-slate-700 font-bold text-[11px] uppercase tracking-wider border-b border-slate-200">
@@ -963,11 +1069,11 @@ export const ReportModal = ({
                                     <span className="text-slate-500 font-medium">
                                         Hiển thị{' '}
                                         <b className="text-slate-800">
-                                            {pageSize === 0 ? totalReviewItems : Math.min((currentPage - 1) * pageSize + 1, totalReviewItems)}
+                                            {pageSize === 0 && !useServerPagination ? totalReviewItems : Math.min((currentPage - 1) * pageSize + 1, totalReviewItems)}
                                         </b>
                                         {' - '}
                                         <b className="text-slate-800">
-                                            {pageSize === 0 ? totalReviewItems : Math.min(currentPage * pageSize, totalReviewItems)}
+                                            {pageSize === 0 && !useServerPagination ? totalReviewItems : Math.min(currentPage * pageSize, totalReviewItems)}
                                         </b>
                                         {' / '}
                                         <span className="text-itc-800 font-bold">{totalReviewItems}</span> bản ghi
@@ -987,13 +1093,13 @@ export const ReportModal = ({
                                             <option value={10}>10 dòng</option>
                                             <option value={20}>20 dòng</option>
                                             <option value={50}>50 dòng</option>
-                                            <option value={0}>Tất cả</option>
+                                            {!useServerPagination && <option value={0}>Tất cả</option>}
                                         </select>
                                     </div>
                                 </div>
 
                                 {/* Nút chuyển trang */}
-                                {pageSize !== 0 && (
+                                {(pageSize !== 0 || useServerPagination) && (
                                     <div className="flex items-center gap-1">
                                         <button
                                             type="button"

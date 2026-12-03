@@ -1,6 +1,6 @@
 "use client";
-import React, { useState, useMemo, useEffect } from 'react';
-import Link from 'next/link';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import Image from 'next/image';
 import { Icons } from '../components/ui/Icons';
 import { AdminView } from '../components/views/AdminView';
 import { TeacherView } from '../components/views/TeacherView';
@@ -9,55 +9,91 @@ import { LoginView } from '../components/views/LoginView';
 import { NotificationBell } from '../components/ui/NotificationBell';
 import { ReportModal } from '../components/modals/ReportModal';
 import { ChangePasswordModal } from '../components/modals/ChangePasswordModal';
-import { supabase } from '../lib/supabaseClient';
+import { supabase, getAuthHeaders, isSupabaseConfigured } from '../lib/supabaseClient';
 import { DEFAULT_CRITERIA_LIST } from '../lib/surveyQuestions';
-import { getClassMeta, saveClassMeta, syncFromCloudToLocal } from '../lib/classMetaStorage';
+import {
+    getClassMeta,
+    saveClassMeta,
+    syncFromCloudToLocal,
+    getSavedWarningThreshold,
+    saveWarningThresholdToCloud,
+    setDefaultClassIdForConfig
+} from '../lib/classMetaStorage';
 import { computeMaintenanceAlerts, computeRoomFacilitySummaries } from '../lib/maintenanceAlerts';
-import { addAuditLog } from '../lib/auditLogger';
+import { addAuditLog, formatActorLabel } from '../lib/auditLogger';
+import { ReviewRatingsMap } from '../lib/reviewMetrics';
+import {
+    AppStats,
+    AppUser,
+    ClassInfo,
+    ClassMetric,
+    Course,
+    CriteriaCategory,
+    DbClassRow,
+    DbReviewRow,
+    Review,
+    Role,
+    Teacher
+} from '../types';
 
 export default function App() {
-    const [courses, setCourses] = useState<any[]>([]);
-    const [teachers, setTeachers] = useState<any[]>([]);
-    const [classes, setClasses] = useState<any[]>([]);
-    const [reviews, setReviews] = useState<any[]>([]);
-    const [criteriaList, setCriteriaList] = useState<any[]>([]);
-    const [appUsers, setAppUsers] = useState<any[]>([]);
+    const [courses, setCourses] = useState<Course[]>([]);
+    const [teachers, setTeachers] = useState<Teacher[]>([]);
+    const [classes, setClasses] = useState<ClassInfo[]>([]);
+    const [reviews, setReviews] = useState<Review[]>([]);
+    const [criteriaList, setCriteriaList] = useState<CriteriaCategory[]>([]);
+    const [appUsers, setAppUsers] = useState<AppUser[]>([]);
     
     const [isLoading, setIsLoading] = useState(true);
     
-    const [role, setRole] = useState('ADMIN'); // ADMIN, TEACHER
-    const [warningThreshold, setWarningThreshold] = useState(3.0);
+    const [role, setRole] = useState<Role>('ADMIN'); // ADMIN, TEACHER, STUDENT
+    const [warningThreshold, setWarningThreshold] = useState(() => getSavedWarningThreshold());
     const [toastMessage, setToastMessage] = useState('');
     const [showReport, setShowReport] = useState(false);
 
     // Auth & Context States
-    const [currentUser, setCurrentUser] = useState<any>(null);
+    const [currentUser, setCurrentUser] = useState<AppUser | null>(null);
     const [selectedTeacherId, setSelectedTeacherId] = useState('');
     const [showChangePasswordModal, setShowChangePasswordModal] = useState(false);
 
     // Toast logic
-    const triggerToast = (msg: string) => {
+    const triggerToast = useCallback((msg: string) => {
         setToastMessage(msg);
         setTimeout(() => setToastMessage(''), 3000);
-    };
+    }, []);
 
     // Fetch Initial Data
-    const fetchData = async (isInitial = false) => {
+    const fetchData = useCallback(async (isInitial = false) => {
         if (isInitial) setIsLoading(true);
         try {
             // Tự động đồng bộ dữ liệu cấu hình & danh sách lớp từ Supabase Cloud
             await syncFromCloudToLocal();
+            setWarningThreshold(getSavedWarningThreshold());
 
-            const { data: cData } = await supabase.from('courses').select('*');
-            const { data: uData } = await supabase.from('app_users').select('*');
-            const { data: clsData } = await supabase.from('classes').select('*');
-            const { data: revData } = await supabase.from('reviews').select('*').order('created_at', { ascending: false });
-            const { data: critData } = await supabase.from('survey_criteria').select('*').order('order_index', { ascending: true });
+            const [
+                { data: cData },
+                { data: uData },
+                { data: clsData },
+                { data: revData },
+                critRes
+            ] = await Promise.all([
+                supabase.from('courses').select('*'),
+                supabase.from('app_users').select('*'),
+                supabase.from('classes').select('*'),
+                supabase.from('reviews').select('*').order('created_at', { ascending: false }),
+                fetch('/api/criteria').then(r => r.json()).catch(() => ({ data: DEFAULT_CRITERIA_LIST }))
+            ]);
 
-            const teacherList = uData?.filter(u => u.role === 'TEACHER') || [];
+            const critData = critRes?.data;
+            if (clsData && clsData.length > 0) {
+                setDefaultClassIdForConfig(clsData[0].id);
+            }
+
+            const allUsers = (uData || []) as AppUser[];
+            const teacherList: Teacher[] = allUsers.filter((u) => u.role === 'TEACHER');
             
             // Map snake_case from DB to camelCase for React
-            const mappedClasses = clsData?.map(c => {
+            const mappedClasses: ClassInfo[] = ((clsData || []) as DbClassRow[]).map(c => {
                 const meta = getClassMeta(c.id, c.teacher_id, c.code);
                 return {
                     id: c.id,
@@ -68,42 +104,44 @@ export default function App() {
                     academicYear: meta.academicYear || '2026',
                     schedule: c.schedule,
                     room: c.room,
-                    studentsCount: c.students_count,
-                    status: c.status,
+                    studentsCount: c.students_count ?? c.studentsCount ?? 30,
+                    status: (c.status as ClassInfo['status']) || 'OPEN_SURVEY',
                     surveyConfig: meta.surveyConfig
                 };
-            }) || [];
+            });
 
             // Lọc bỏ các bản ghi lưu cấu hình cloud, chỉ giữ lại các đánh giá thật của học viên
-            const mappedReviews = revData
-                ?.filter(r => !r.id.startsWith('cfg_'))
+            const mappedReviews: Review[] = ((revData || []) as DbReviewRow[])
+                .filter(r => !r.id.startsWith('cfg_'))
                 .map(r => ({
                     id: r.id,
-                    classId: r.class_id,
-                    ratings: r.ratings,
-                    comment: r.comment,
-                    status: r.status,
-                    actionNote: r.action_note,
-                    teacherNote: r.teacher_note,
-                    isEscalated: r.is_escalated,
-                    createdAt: r.created_at
-                })) || [];
+                    classId: r.class_id || r.classId || '',
+                    ratings: (r.ratings || {}) as ReviewRatingsMap,
+                    comment: r.comment || '',
+                    status: (r.status as Review['status']) || 'OPEN',
+                    actionNote: r.action_note || r.actionNote || '',
+                    teacherNote: r.teacher_note ?? r.teacherNote,
+                    isEscalated: Boolean(r.is_escalated ?? r.isEscalated),
+                    createdAt: r.created_at || r.createdAt || ''
+                }));
 
-            setCourses(cData || []);
+            setCourses((cData || []) as Course[]);
             setTeachers(teacherList);
-            setAppUsers(uData || []);
+            setAppUsers(allUsers);
             setClasses(mappedClasses);
             setReviews(mappedReviews);
-            setCriteriaList((critData && critData.length > 0) ? critData : DEFAULT_CRITERIA_LIST);
+            setCriteriaList((critData && critData.length > 0) ? (critData as CriteriaCategory[]) : DEFAULT_CRITERIA_LIST);
 
-            if (teacherList.length > 0) setSelectedTeacherId(teacherList[0].id);
+            if (teacherList.length > 0) {
+                setSelectedTeacherId(prev => prev || teacherList[0].id);
+            }
         } catch (error) {
             console.error('Error fetching data:', error);
             triggerToast('Lỗi tải dữ liệu từ máy chủ!');
         } finally {
             setIsLoading(false);
         }
-    };
+    }, [triggerToast]);
 
     useEffect(() => {
         const initAuth = async () => {
@@ -143,23 +181,87 @@ export default function App() {
         return () => {
             authListener.subscription.unsubscribe();
         };
+    }, [fetchData]);
+
+    // Lắng nghe cập nhật settings từ đồng bộ Cloud
+    useEffect(() => {
+        const onSettingsUpdated = () => setWarningThreshold(getSavedWarningThreshold());
+        window.addEventListener('settings_updated', onSettingsUpdated);
+        return () => window.removeEventListener('settings_updated', onSettingsUpdated);
     }, []);
 
+    // Supabase Realtime subscription: cập nhật trực tiếp đánh giá, lớp học và cảnh báo
+    useEffect(() => {
+        if (!currentUser?.id || !isSupabaseConfigured) return;
+
+        let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+        const scheduleRefresh = (toastText?: string) => {
+            if (refreshTimer) clearTimeout(refreshTimer);
+            refreshTimer = setTimeout(() => {
+                fetchData(false);
+                if (toastText) triggerToast(toastText);
+            }, 350);
+        };
+
+        const channel = supabase
+            .channel(`itc-quality-realtime-${currentUser.id}`)
+            .on(
+                'postgres_changes',
+                { event: '*', schema: 'public', table: 'reviews' },
+                (payload) => {
+                    const newRow = payload.new as { id?: string; is_escalated?: boolean } | null;
+                    const oldRow = payload.old as { id?: string } | null;
+                    const rowId = String(newRow?.id || oldRow?.id || '');
+                    if (rowId.startsWith('cfg_')) {
+                        scheduleRefresh();
+                        return;
+                    }
+                    if (payload.eventType === 'INSERT') {
+                        const isEscalated = Boolean(newRow?.is_escalated);
+                        scheduleRefresh(
+                            isEscalated
+                                ? 'Cảnh báo: Có phản ánh khẩn mới vừa được gửi!'
+                                : 'Có phiếu khảo sát mới vừa được ghi nhận!'
+                        );
+                    } else {
+                        scheduleRefresh();
+                    }
+                }
+            )
+            .on(
+                'postgres_changes',
+                { event: '*', schema: 'public', table: 'classes' },
+                () => {
+                    scheduleRefresh();
+                }
+            )
+            .subscribe();
+
+        return () => {
+            if (refreshTimer) clearTimeout(refreshTimer);
+            supabase.removeChannel(channel);
+        };
+    }, [currentUser?.id, fetchData, triggerToast]);
+
     // Derived States (Data Analytics Engine)
-    const stats = useMemo(() => {
+    const stats = useMemo<AppStats>(() => {
         const totalSubmissions = reviews.length;
         let sumAllRatings = 0;
         let countAllRatings = 0;
-        const classMetrics: Record<string, any> = {};
+        const classMetrics: Record<string, ClassMetric> = {};
 
         // Initialize classMetrics
         classes.forEach(c => {
             const course = courses.find(cr => cr.id === c.courseId);
+            const assignedIds = c.teacherIds && c.teacherIds.length > 0 ? c.teacherIds : (c.teacherId ? [c.teacherId] : []);
+            const assignedTeachers = teachers.filter(t => assignedIds.includes(t.id));
+            const teacherNamesStr = assignedTeachers.map(t => t.name).join(', ');
             const teacher = teachers.find(t => t.id === c.teacherId);
             classMetrics[c.id] = {
                 classInfo: c,
                 courseName: course ? course.name : '',
                 teacherName: teacher ? teacher.name : '',
+                teacherNames: teacherNamesStr || (teacher ? teacher.name : ''),
                 count: 0,
                 criteriaSums: {},
                 criteriaAvgs: {},
@@ -173,19 +275,26 @@ export default function App() {
             if (!cm) return;
 
             cm.count++;
-            let rSum = 0;
             criteriaList.forEach(crit => {
-                if (cm.criteriaSums[crit.id] === undefined) cm.criteriaSums[crit.id] = 0;
-                const score = r.ratings?.[crit.id] || 0;
-                cm.criteriaSums[crit.id] += score;
+                const critKey = String(crit.id);
+                if (cm.criteriaSums[critKey] === undefined) cm.criteriaSums[critKey] = 0;
+                const rawScore = r.ratings?.[critKey];
+                const score = typeof rawScore === 'number' ? rawScore : (parseFloat(String(rawScore || 0)) || 0);
+                cm.criteriaSums[critKey] += score;
                 sumAllRatings += score;
                 countAllRatings++;
-                rSum += score;
             });
 
             const hasComment = r.comment && r.comment.trim().length > 0;
             if (hasComment) {
-                cm.badComments.push({ id: r.id, comment: r.comment, status: r.status, teacherNote: r.teacherNote, isEscalated: r.isEscalated });
+                cm.badComments.push({
+                    id: r.id,
+                    comment: r.comment,
+                    status: r.status,
+                    teacherNote: r.teacherNote,
+                    isEscalated: r.isEscalated,
+                    assetLocation: typeof r.ratings?.asset_location === 'string' ? r.ratings.asset_location : undefined
+                });
             }
         });
 
@@ -194,14 +303,15 @@ export default function App() {
             if (cm.count > 0) {
                 let totalScore = 0;
                 criteriaList.forEach(crit => {
-                    const sum = cm.criteriaSums[crit.id] || 0;
+                    const critKey = String(crit.id);
+                    const sum = cm.criteriaSums[critKey] || 0;
                     const avg = sum / cm.count;
-                    cm.criteriaAvgs[crit.id] = avg.toFixed(1);
+                    cm.criteriaAvgs[critKey] = avg.toFixed(1);
                     totalScore += avg;
                 });
                 cm.overallAvg = criteriaList.length > 0 ? (totalScore / criteriaList.length).toFixed(1) : 0;
             } else {
-                criteriaList.forEach(crit => { cm.criteriaAvgs[crit.id] = 0; });
+                criteriaList.forEach(crit => { cm.criteriaAvgs[String(crit.id)] = 0; });
                 cm.overallAvg = 0;
             }
         });
@@ -258,10 +368,16 @@ export default function App() {
         }
     };
 
+    const handleUpdateWarningThreshold = (nextVal: number) => {
+        setWarningThreshold(nextVal);
+        saveWarningThresholdToCloud(nextVal, classes[0]?.id);
+    };
+
     const handleUpdateAction = async (reviewId: string, newStatus: string, newNote: string) => {
         const oldReview = reviews.find(r => r.id === reviewId);
+        const normalizedStatus = newStatus as Review['status'];
         // 1. Optimistic Update tức thì 0ms
-        setReviews(prev => prev.map(r => r.id === reviewId ? { ...r, status: newStatus, actionNote: newNote } : r));
+        setReviews(prev => prev.map(r => r.id === reviewId ? { ...r, status: normalizedStatus, actionNote: newNote } : r));
         triggerToast('Đã cập nhật tiến độ khắc phục!');
 
         // 2. Chạy ngầm lưu Database
@@ -276,15 +392,15 @@ export default function App() {
         }
     };
 
-    const handleAddClass = async (newClass: any) => {
+    const handleAddClass = async (newClass: ClassInfo) => {
         // Lưu metadata mở rộng (nhiều giảng viên, niên khóa)
         saveClassMeta(newClass.id, {
             academicYear: newClass.academicYear || '2026',
             teacherIds: newClass.teacherIds || [newClass.teacherId],
-            surveyConfig: newClass.surveyConfig || {
-                mode: 'DEFAULT_30',
-                selectedQuestionIds: [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30],
-                customQuestions: []
+            surveyConfig: {
+                mode: newClass.surveyConfig?.mode || 'DEFAULT_30',
+                selectedQuestionIds: newClass.surveyConfig?.selectedQuestionIds || [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30],
+                customQuestions: newClass.surveyConfig?.customQuestions || []
             }
         }, newClass.teacherId, newClass.code);
 
@@ -324,8 +440,8 @@ export default function App() {
         }
     };
 
-    const handleUpdateClass = async (classId: string, updatedClass: any) => {
-        // Lưu metadata bổ sung (niên khóa, giảng viên kèm theo)
+    const handleUpdateClass = async (classId: string, updatedClass: ClassInfo) => {
+        const prevClasses = [...classes];
         const meta = getClassMeta(classId, updatedClass.teacherId, updatedClass.code);
         saveClassMeta(classId, {
             ...meta,
@@ -348,29 +464,43 @@ export default function App() {
 
         triggerToast('Cập nhật thông tin lớp học thành công!');
 
-        addAuditLog({
-            actor: 'Ban Quản Trị ITC (admin@dlu.edu.vn)',
-            role: 'ADMIN',
-            action: 'UPDATE_CLASS',
-            actionLabel: 'Chỉnh sửa thông tin lớp',
-            target: `Lớp ${updatedClass.code}`,
-            details: `Cập nhật phòng ${updatedClass.room}, lịch học ${updatedClass.schedule}`
-        });
+        // 2. Chạy ngầm lưu Database và hoàn tác nếu lỗi
+        try {
+            const { error } = await supabase.from('classes').update({
+                code: updatedClass.code,
+                course_id: updatedClass.courseId,
+                teacher_id: updatedClass.teacherId,
+                room: updatedClass.room,
+                schedule: updatedClass.schedule,
+                students_count: updatedClass.studentsCount
+            }).eq('id', classId);
 
-        // 2. Chạy ngầm lưu Database
-        await supabase.from('classes').update({
-            code: updatedClass.code,
-            course_id: updatedClass.courseId,
-            teacher_id: updatedClass.teacherId,
-            room: updatedClass.room,
-            schedule: updatedClass.schedule,
-            students_count: updatedClass.studentsCount
-        }).eq('id', classId);
+            if (error) {
+                setClasses(prevClasses);
+                saveClassMeta(classId, meta);
+                triggerToast('Lỗi cập nhật lớp học! Đã hoàn tác.');
+                return;
+            }
+
+            addAuditLog({
+                actor: formatActorLabel(currentUser),
+                role: 'ADMIN',
+                action: 'UPDATE_CLASS',
+                actionLabel: 'Chỉnh sửa thông tin lớp',
+                target: `Lớp ${updatedClass.code}`,
+                details: `Cập nhật phòng ${updatedClass.room}, lịch học ${updatedClass.schedule}`
+            });
+        } catch {
+            setClasses(prevClasses);
+            saveClassMeta(classId, meta);
+            triggerToast('Lỗi kết nối máy chủ khi cập nhật lớp!');
+        }
     };
 
     const handleToggleClassStatus = async (classId: string, currentStatus: string) => {
         const isOpen = currentStatus === 'OPEN_SURVEY' || currentStatus === 'OPEN';
-        const newStatus = isOpen ? 'CLOSED_SURVEY' : 'OPEN_SURVEY';
+        const newStatus: ClassInfo['status'] = isOpen ? 'CLOSED_SURVEY' : 'OPEN_SURVEY';
+        const prevStatus = currentStatus as ClassInfo['status'];
         const cls = classes.find(c => c.id === classId);
 
         // 1. OPTIMISTIC UPDATE: Chuyển đổi trạng thái ngay lập tức 0ms, không độ trễ
@@ -382,13 +512,13 @@ export default function App() {
             const { error } = await supabase.from('classes').update({ status: newStatus }).eq('id', classId);
             if (error) {
                 // Rollback nếu có lỗi mạng
-                setClasses(prev => prev.map(c => c.id === classId ? { ...c, status: currentStatus } : c));
+                setClasses(prev => prev.map(c => c.id === classId ? { ...c, status: prevStatus } : c));
                 triggerToast('Lỗi cập nhật trạng thái lớp! Đã hoàn tác.');
                 return;
             }
 
             addAuditLog({
-                actor: 'Ban Quản Trị ITC (admin@dlu.edu.vn)',
+                actor: formatActorLabel(currentUser),
                 role: 'ADMIN',
                 action: isOpen ? 'CLOSE_SURVEY_CLASS' : 'OPEN_SURVEY_CLASS',
                 actionLabel: isOpen ? 'Đóng đợt khảo sát' : 'Mở đợt khảo sát',
@@ -396,7 +526,7 @@ export default function App() {
                 details: isOpen ? 'Đã đóng khảo sát lớp học. Sinh viên không thể làm bài khảo sát nữa.' : 'Đã mở đợt khảo sát lớp học cho sinh viên.'
             });
         } catch {
-            setClasses(prev => prev.map(c => c.id === classId ? { ...c, status: currentStatus } : c));
+            setClasses(prev => prev.map(c => c.id === classId ? { ...c, status: prevStatus } : c));
             triggerToast('Lỗi kết nối máy chủ!');
         }
     };
@@ -443,9 +573,10 @@ export default function App() {
     const handleDeleteTeacher = async (teacherId: string) => {
         setIsLoading(true);
         try {
+            const headers = await getAuthHeaders({ 'Content-Type': 'application/json' });
             const res = await fetch('/api/auth/delete-teacher', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers,
                 body: JSON.stringify({ teacherId })
             });
             const data = await res.json();
@@ -454,14 +585,14 @@ export default function App() {
             
             triggerToast('Đã xóa giảng viên thành công');
             fetchData(false);
-        } catch (error: any) {
+        } catch (error: unknown) {
             console.error('Lỗi khi xóa giảng viên:', error);
-            triggerToast(`Lỗi: ${error.message}`);
+            triggerToast(`Lỗi: ${error instanceof Error ? error.message : 'Không xác định'}`);
             setIsLoading(false);
         }
     };
 
-    const handleUpdateTeacher = async (teacherId: string, updatedData: any) => {
+    const handleUpdateTeacher = async (teacherId: string, updatedData: { name: string; email: string; code: string }) => {
         setIsLoading(true);
         try {
             const { error } = await supabase.from('app_users').update({
@@ -473,7 +604,7 @@ export default function App() {
             if (error) throw error;
 
             addAuditLog({
-                actor: 'Ban Quản Trị ITC (admin@dlu.edu.vn)',
+                actor: formatActorLabel(currentUser),
                 role: 'ADMIN',
                 action: 'UPDATE_TEACHER',
                 actionLabel: 'Chỉnh sửa giảng viên',
@@ -483,9 +614,9 @@ export default function App() {
 
             triggerToast('Cập nhật thông tin giảng viên thành công!');
             fetchData(false);
-        } catch (error: any) {
+        } catch (error: unknown) {
             console.error('Lỗi khi cập nhật giảng viên:', error);
-            triggerToast(`Lỗi: ${error.message}`);
+            triggerToast(`Lỗi: ${error instanceof Error ? error.message : 'Không xác định'}`);
             setIsLoading(false);
         }
     };
@@ -509,7 +640,7 @@ export default function App() {
                 <div className="max-w-7xl mx-auto px-4 lg:px-6 h-16 flex items-center justify-between">
                     <div className="flex items-center gap-3">
                         <div className="shrink-0 bg-white rounded-xl overflow-hidden flex items-center justify-center p-1">
-                            <img src="/logoitc.jpg" alt="ITC Logo" className="h-10 object-contain" />
+                            <Image src="/logoitc.jpg" alt="ITC Logo" width={40} height={40} unoptimized className="h-10 w-auto object-contain" />
                         </div>
                         <div>
                             <h1 className="font-extrabold text-itc-blue-900 text-sm lg:text-base leading-tight tracking-tight uppercase">ITC Quality Dashboard</h1>
@@ -542,7 +673,7 @@ export default function App() {
 
                         {/* CHUÔNG THÔNG BÁO CHO TỪNG ROLE (ADMIN / TEACHER / STUDENT) */}
                         <NotificationBell
-                            role={role as any}
+                            role={role}
                             currentUser={currentUser}
                             classes={classes}
                             courses={courses}
@@ -598,7 +729,7 @@ export default function App() {
                                 criteriaList={criteriaList}
                                 stats={stats} 
                                 warningThreshold={warningThreshold} 
-                                setWarningThreshold={setWarningThreshold} 
+                                setWarningThreshold={handleUpdateWarningThreshold} 
                                 onUpdateAction={handleUpdateAction}
                                 onAddClass={handleAddClass}
                                 onUpdateClass={handleUpdateClass}
@@ -617,6 +748,7 @@ export default function App() {
                                 selectedTeacherId={selectedTeacherId} 
                                 setSelectedTeacherId={setSelectedTeacherId} 
                                 classes={classes} 
+                                courses={courses}
                                 reviews={reviews}
                                 criteriaList={criteriaList}
                                 stats={stats} 
@@ -627,7 +759,7 @@ export default function App() {
 
                         {role === 'STUDENT' && (
                             <StudentView 
-                                currentUser={currentUser?.role === 'STUDENT' ? currentUser : (appUsers.find(u => u.role === 'STUDENT') || { ...currentUser, code: '2110452', name: 'Nguyễn Hoàng Minh Châu' })}
+                                currentUser={currentUser?.role === 'STUDENT' ? currentUser : (appUsers.find(u => u.role === 'STUDENT') || { ...(currentUser || { id: 'demo_student', role: 'STUDENT' }), code: '2110452', name: 'Nguyễn Hoàng Minh Châu' })}
                                 classes={classes}
                                 courses={courses}
                                 teachers={teachers}

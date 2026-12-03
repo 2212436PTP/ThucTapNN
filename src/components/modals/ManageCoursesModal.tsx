@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
 import { Icons } from '../ui/Icons';
+import { getAuthHeaders } from '../../lib/supabaseClient';
+import { Course, ClassInfo } from '../../types';
 
 interface ManageCoursesModalProps {
-    courses: any[];
-    classes: any[];
+    courses: Course[];
+    classes: ClassInfo[];
     onClose: () => void;
     onRefresh: () => void;
 }
@@ -15,7 +17,7 @@ export const ManageCoursesModal: React.FC<ManageCoursesModalProps> = ({
     onRefresh
 }) => {
     const [loading, setLoading] = useState(false);
-    const [editingCourse, setEditingCourse] = useState<any>(null);
+    const [editingCourse, setEditingCourse] = useState<Course | null>(null);
     const [isAdding, setIsAdding] = useState(false);
 
     // Form inputs
@@ -38,7 +40,7 @@ export const ManageCoursesModal: React.FC<ManageCoursesModalProps> = ({
         setIsAdding(true);
     };
 
-    const handleStartEdit = (course: any) => {
+    const handleStartEdit = (course: Course) => {
         setEditingCourse(course);
         setCourseName(course.name);
         setCourseCode(course.code || '');
@@ -59,10 +61,11 @@ export const ManageCoursesModal: React.FC<ManageCoursesModalProps> = ({
 
         setLoading(true);
         try {
+            const headers = await getAuthHeaders({ 'Content-Type': 'application/json' });
             if (isAdding) {
                 const res = await fetch('/api/courses', {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers,
                     body: JSON.stringify({
                         code: courseCode.trim(),
                         name: courseName.trim()
@@ -78,7 +81,7 @@ export const ManageCoursesModal: React.FC<ManageCoursesModalProps> = ({
             } else if (editingCourse) {
                 const res = await fetch('/api/courses', {
                     method: 'PUT',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers,
                     body: JSON.stringify({
                         id: editingCourse.id,
                         code: courseCode.trim(),
@@ -93,15 +96,15 @@ export const ManageCoursesModal: React.FC<ManageCoursesModalProps> = ({
                 resetForm();
                 onRefresh();
             }
-        } catch (err: any) {
+        } catch (err: unknown) {
             console.error('Error saving course:', err);
-            setErrorMsg(err.message || 'Không thể lưu môn học. Vui lòng thử lại.');
+            setErrorMsg(err instanceof Error ? err.message : 'Không thể lưu môn học. Vui lòng thử lại.');
         } finally {
             setLoading(false);
         }
     };
 
-    const handleDeleteCourse = async (course: any) => {
+    const handleDeleteCourse = async (course: Course) => {
         // Check if any class is currently using this course
         const linkedClasses = classes.filter(c => c.courseId === course.id);
         if (linkedClasses.length > 0) {
@@ -115,8 +118,10 @@ export const ManageCoursesModal: React.FC<ManageCoursesModalProps> = ({
         setErrorMsg('');
         setSuccessMsg('');
         try {
+            const headers = await getAuthHeaders();
             const res = await fetch(`/api/courses?id=${encodeURIComponent(course.id)}`, {
-                method: 'DELETE'
+                method: 'DELETE',
+                headers
             });
 
             const data = await res.json();
@@ -124,9 +129,9 @@ export const ManageCoursesModal: React.FC<ManageCoursesModalProps> = ({
 
             setSuccessMsg(`Đã xóa môn học "${course.name}" thành công!`);
             onRefresh();
-        } catch (err: any) {
+        } catch (err: unknown) {
             console.error('Error deleting course:', err);
-            setErrorMsg(err.message || 'Không thể xóa môn học.');
+            setErrorMsg(err instanceof Error ? err.message : 'Không thể xóa môn học.');
         } finally {
             setLoading(false);
         }
@@ -194,7 +199,7 @@ export const ManageCoursesModal: React.FC<ManageCoursesModalProps> = ({
                         <form onSubmit={handleSaveCourse} className="bg-slate-50 p-4 rounded-2xl border border-slate-200 space-y-3.5 shadow-2xs animate-fadeIn">
                             <div className="flex justify-between items-center border-b border-slate-200/80 pb-2">
                                 <h4 className="font-black text-xs text-slate-800 uppercase tracking-wider">
-                                    {isAdding ? 'Thêm Môn học mới' : `Chỉnh sửa: ${editingCourse.name}`}
+                                    {isAdding ? 'Thêm Môn học mới' : `Chỉnh sửa: ${editingCourse?.name || ''}`}
                                 </h4>
                                 <button 
                                     type="button"

@@ -1,25 +1,15 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
-
-const getSupabaseAdmin = () => {
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-
-    if (!supabaseUrl || !supabaseServiceKey) {
-        throw new Error('Chưa cấu hình SUPABASE_SERVICE_ROLE_KEY trong .env.local');
-    }
-
-    return createClient(supabaseUrl, supabaseServiceKey, {
-        auth: {
-            autoRefreshToken: false,
-            persistSession: false
-        }
-    });
-};
+import { verifyBearerRole, authErrorResponse } from '../../../lib/apiAuth';
 
 // 1. CREATE NEW COURSE
 export async function POST(request: Request) {
     try {
+        const auth = await verifyBearerRole(request, ['ADMIN']);
+        if (!auth.ok || !auth.supabaseAdmin) {
+            return authErrorResponse(auth);
+        }
+        const supabaseAdmin = auth.supabaseAdmin;
+
         const body = await request.json();
         const { code, name } = body;
 
@@ -27,7 +17,6 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: 'Tên môn học không được để trống' }, { status: 400 });
         }
 
-        const supabaseAdmin = getSupabaseAdmin();
         const newId = `crs_${Date.now()}`;
         const finalCode = (code?.trim() || name.trim().toUpperCase().replace(/\s+/g, '-')).slice(0, 30);
 
@@ -44,15 +33,22 @@ export async function POST(request: Request) {
         }
 
         return NextResponse.json({ success: true, course: data }, { status: 201 });
-    } catch (err: any) {
+    } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : 'Lỗi server khi thêm môn học';
         console.error('API /courses POST error:', err);
-        return NextResponse.json({ error: err.message || 'Lỗi server khi thêm môn học' }, { status: 500 });
+        return NextResponse.json({ error: msg }, { status: 500 });
     }
 }
 
 // 2. UPDATE COURSE
 export async function PUT(request: Request) {
     try {
+        const auth = await verifyBearerRole(request, ['ADMIN']);
+        if (!auth.ok || !auth.supabaseAdmin) {
+            return authErrorResponse(auth);
+        }
+        const supabaseAdmin = auth.supabaseAdmin;
+
         const body = await request.json();
         const { id, code, name } = body;
 
@@ -63,7 +59,6 @@ export async function PUT(request: Request) {
             return NextResponse.json({ error: 'Tên môn học không được để trống' }, { status: 400 });
         }
 
-        const supabaseAdmin = getSupabaseAdmin();
         const { data, error } = await supabaseAdmin.from('courses').update({
             name: name.trim(),
             ...(code ? { code: code.trim() } : {})
@@ -74,23 +69,28 @@ export async function PUT(request: Request) {
         }
 
         return NextResponse.json({ success: true, course: data }, { status: 200 });
-    } catch (err: any) {
+    } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : 'Lỗi server khi cập nhật môn học';
         console.error('API /courses PUT error:', err);
-        return NextResponse.json({ error: err.message || 'Lỗi server khi cập nhật môn học' }, { status: 500 });
+        return NextResponse.json({ error: msg }, { status: 500 });
     }
 }
 
 // 3. DELETE COURSE
 export async function DELETE(request: Request) {
     try {
+        const auth = await verifyBearerRole(request, ['ADMIN']);
+        if (!auth.ok || !auth.supabaseAdmin) {
+            return authErrorResponse(auth);
+        }
+        const supabaseAdmin = auth.supabaseAdmin;
+
         const { searchParams } = new URL(request.url);
         const id = searchParams.get('id');
 
         if (!id) {
             return NextResponse.json({ error: 'Thiếu ID môn học cần xóa' }, { status: 400 });
         }
-
-        const supabaseAdmin = getSupabaseAdmin();
 
         // Check if any class is currently linked to this course
         const { data: linkedClasses, error: classCheckError } = await supabaseAdmin
@@ -115,8 +115,9 @@ export async function DELETE(request: Request) {
         }
 
         return NextResponse.json({ success: true }, { status: 200 });
-    } catch (err: any) {
+    } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : 'Lỗi server khi xóa môn học';
         console.error('API /courses DELETE error:', err);
-        return NextResponse.json({ error: err.message || 'Lỗi server khi xóa môn học' }, { status: 500 });
+        return NextResponse.json({ error: msg }, { status: 500 });
     }
 }

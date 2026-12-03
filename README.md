@@ -7,23 +7,22 @@
 
 ## 📌 Giới thiệu dự án
 
-**ITC Quality Dashboard** là nền tảng quản trị và đánh giá chất lượng đào tạo toàn diện dành cho Trung tâm Tin học. Hệ thống cung cấp giải pháp khép kín từ khâu thu thập ý kiến học viên qua form khảo sát trực tuyến/QR Code đến phân tích dữ liệu đa chiều, cảnh báo điểm nóng bảo trì cơ sở vật chất (máy tính, điều hòa, Wi-Fi) và quản trị quy trình khắc phục ý kiến phản ánh.
+**ITC Quality Dashboard** là nền tảng quản trị và đánh giá chất lượng đào tạo toàn diện dành cho Trung tâm Tin học. Hệ thống cung cấp giải pháp khép kín từ khâu thu thập ý kiến học viên qua cổng khảo sát trực tuyến đến phân tích dữ liệu đa chiều, cảnh báo điểm nóng bảo trì cơ sở vật chất (máy tính, điều hòa, Wi-Fi) và quản trị quy trình khắc phục ý kiến phản ánh.
 
 ---
 
 ## 🚀 Công nghệ sử dụng
 
 - **Frontend & Fullstack**: Next.js 16 (App Router, Turbopack), React 19, TypeScript 5
-- **Styling & UI**: Tailwind CSS v4, Lucide Icons, Modern Responsive Design
+- **Styling & UI**: Tailwind CSS v4, SVG Icons nội tuyến, Modern Responsive Design
 - **Cơ sở dữ liệu & Xác thực**: Supabase (PostgreSQL, Supabase Auth, Row Level Security)
-- **Tiện ích mở rộng**: `qrcode.react` (Tạo mã QR khảo sát trực tiếp cho từng phòng/lớp)
 
 ---
 
 ## 👥 Các phân hệ & Vai trò người dùng
 
 ### 1. Học viên (Sinh viên) - Cổng Khảo Sát (`/survey`)
-- Quét mã QR hoặc truy cập link khảo sát theo từng lớp học.
+- Truy cập trực tiếp cổng `/survey` hoặc mở từ thời khóa biểu lớp học theo từng lớp.
 - Trả lời phiếu đánh giá theo thang đo Likert (1 - 5 điểm) với 5 nhóm tiêu chuẩn:
   1. Mục tiêu và Nội dung khóa học (Câu 1 - 6)
   2. Hoạt động Giảng dạy và Đánh giá (Câu 7 - 12)
@@ -38,7 +37,7 @@
 - **Giám sát sức khỏe phòng máy (Room Facility Health)**: Thống kê chi tiết theo từng phòng học (Điểm PC, Wi-Fi, Điều hòa, số sự cố).
 - **Hệ thống Cảnh báo Bảo trì & Điểm nóng**: Tự động phát hiện các tiêu chí < ngưỡng cảnh báo (Warning Threshold).
 - **Quy trình Xử lý phản hồi (Complaint Workflow)**: Theo dõi tiến độ từ `OPEN` -> `IN_PROGRESS` -> `RESOLVED`.
-- **Quản lý Đợt khảo sát & Lớp học**: Tạo lớp mới, gán 1 - 3 giảng viên, quản lý niên khóa, bật/tắt nhận bài khảo sát, tạo mã QR.
+- **Quản lý Đợt khảo sát & Lớp học**: Tạo lớp mới, gán 1 - 3 giảng viên, quản lý niên khóa, bật/tắt nhận bài khảo sát.
 - **Cấu hình khảo sát linh hoạt**: Bật/tắt câu hỏi theo lớp, thêm câu hỏi tùy chỉnh vào ngân hàng câu hỏi.
 - **Quản lý Môn học & Giảng viên**: Thêm mới, phân quyền, cấp tài khoản truy cập.
 - **Xuất Báo cáo**: Xuất báo cáo chất lượng đào tạo và điểm nóng kỹ thuật phục vụ Ban Giám đốc.

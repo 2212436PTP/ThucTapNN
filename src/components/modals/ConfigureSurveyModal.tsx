@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import * as XLSX from 'xlsx';
 import { Icons } from '../ui/Icons';
 import { OFFICIAL_SURVEY_SECTIONS, ALL_QUESTIONS } from '../../lib/surveyQuestions';
@@ -15,9 +15,10 @@ import {
     CustomQuestion 
 } from '../../lib/classMetaStorage';
 import { addAuditLog } from '../../lib/auditLogger';
+import { ClassInfo } from '../../types';
 
 interface ConfigureSurveyModalProps {
-    classItem: any;
+    classItem: ClassInfo;
     currentUserRole?: 'ADMIN' | 'TEACHER';
     onClose: () => void;
     onSaved?: () => void;
@@ -30,12 +31,11 @@ export const ConfigureSurveyModal = ({ classItem, currentUserRole = 'ADMIN', onC
 
     const [mode, setMode] = useState<'DEFAULT_30' | 'CUSTOM'>(initialMeta.surveyConfig.mode || 'DEFAULT_30');
     const [selectedIds, setSelectedIds] = useState<number[]>(initialMeta.surveyConfig.selectedQuestionIds || ALL_QUESTIONS.map(q => q.id));
-    const [bankQuestions, setBankQuestions] = useState<CustomQuestion[]>([]);
+    const [bankQuestions, setBankQuestions] = useState<CustomQuestion[]>(() => getQuestionBank().custom);
     
     // New question input state
     const [newQuestionText, setNewQuestionText] = useState('');
     const [newQuestionGroup, setNewQuestionGroup] = useState('VI. CÂU HỎI BỔ SUNG (THEO LỚP)');
-    const [activeSectionTab, setActiveSectionTab] = useState<string>('all');
 
     // Bulk question upload state
     const [entryTab, setEntryTab] = useState<'MANUAL' | 'FILE'>('MANUAL');
@@ -48,10 +48,6 @@ export const ConfigureSurveyModal = ({ classItem, currentUserRole = 'ADMIN', onC
         const { custom } = getQuestionBank();
         setBankQuestions(custom);
     };
-
-    useEffect(() => {
-        reloadBank();
-    }, []);
 
     // Toggle a question selection
     const toggleQuestion = (id: number) => {
@@ -93,7 +89,7 @@ export const ConfigureSurveyModal = ({ classItem, currentUserRole = 'ADMIN', onC
 
         if (fileName.endsWith('.txt')) {
             const reader = new FileReader();
-            reader.onload = (event: any) => {
+            reader.onload = (event: ProgressEvent<FileReader>) => {
                 const text = String(event.target?.result || '');
                 const lines = text.split(/\r?\n/).map(l => l.trim()).filter(l => l.length > 0);
                 if (lines.length === 0) {
@@ -115,13 +111,18 @@ export const ConfigureSurveyModal = ({ classItem, currentUserRole = 'ADMIN', onC
         }
 
         const reader = new FileReader();
-        reader.onload = (event: any) => {
+        reader.onload = (event: ProgressEvent<FileReader>) => {
             try {
-                const data = new Uint8Array(event.target.result);
+                const buffer = event.target?.result;
+                if (!(buffer instanceof ArrayBuffer)) {
+                    setFileMessage({ type: 'error', text: 'Không thể đọc dữ liệu nhị phân từ tệp.' });
+                    return;
+                }
+                const data = new Uint8Array(buffer);
                 const workbook = XLSX.read(data, { type: 'array' });
                 const firstSheetName = workbook.SheetNames[0];
                 const worksheet = workbook.Sheets[firstSheetName];
-                const rows = XLSX.utils.sheet_to_json<any[]>(worksheet, { header: 1 });
+                const rows = XLSX.utils.sheet_to_json<(string | number | boolean | null)[]>(worksheet, { header: 1 });
                 if (!rows || rows.length === 0) {
                     setFileMessage({ type: 'error', text: 'Tệp Excel/CSV không có dữ liệu!' });
                     return;
@@ -131,7 +132,7 @@ export const ConfigureSurveyModal = ({ classItem, currentUserRole = 'ADMIN', onC
                 let textCol = 0;
                 let groupCol = -1;
 
-                const firstRow = (rows[0] || []).map((c: any) => String(c || '').trim().toLowerCase());
+                const firstRow = (rows[0] || []).map((c: unknown) => String(c || '').trim().toLowerCase());
                 const headerTextIdx = firstRow.findIndex(h => h.includes('câu hỏi') || h.includes('nội dung') || h.includes('question') || h.includes('tiêu chí'));
                 const headerGroupIdx = firstRow.findIndex(h => h.includes('nhóm') || h.includes('chủ đề') || h.includes('group') || h.includes('phần'));
 
@@ -155,7 +156,7 @@ export const ConfigureSurveyModal = ({ classItem, currentUserRole = 'ADMIN', onC
                     text = text.replace(/^(câu\s*\d+[:.]|\d+[\.\-\)]\s*)/i, '').trim();
                     if (!text || text.length < 3) continue;
 
-                    let group = groupCol !== -1 && row[groupCol] ? String(row[groupCol]).trim() : newQuestionGroup;
+                    const group = groupCol !== -1 && row[groupCol] ? String(row[groupCol]).trim() : newQuestionGroup;
                     parsed.push({ text, group });
                 }
 
@@ -166,9 +167,10 @@ export const ConfigureSurveyModal = ({ classItem, currentUserRole = 'ADMIN', onC
 
                 setFileQuestions(parsed);
                 setFileMessage({ type: 'success', text: `Đã đọc thành công ${parsed.length} câu hỏi từ tệp ${file.name}!` });
-            } catch (err: any) {
+            } catch (err: unknown) {
                 console.error('Lỗi đọc file:', err);
-                setFileMessage({ type: 'error', text: 'Lỗi đọc file: ' + (err.message || 'Định dạng không hợp lệ') });
+                const msg = err instanceof Error ? err.message : 'Định dạng không hợp lệ';
+                setFileMessage({ type: 'error', text: 'Lỗi đọc file: ' + msg });
             }
         };
         reader.readAsArrayBuffer(file);
@@ -198,7 +200,7 @@ export const ConfigureSurveyModal = ({ classItem, currentUserRole = 'ADMIN', onC
         }
     };
 
-    const handleEditBankQuestion = (q: any) => {
+    const handleEditBankQuestion = (q: CustomQuestion) => {
         const newText = prompt('Chỉnh sửa nội dung câu hỏi:', q.text);
         if (!newText || !newText.trim() || newText.trim() === q.text) return;
         updateQuestionInBank(q.id, newText.trim());
@@ -222,7 +224,7 @@ export const ConfigureSurveyModal = ({ classItem, currentUserRole = 'ADMIN', onC
 
         // System Audit Log
         addAuditLog({
-            actor: currentUserRole === 'ADMIN' ? 'Ban Quản Trị ITC (admin@dlu.edu.vn)' : 'Giảng viên phụ trách lớp',
+            actor: currentUserRole === 'ADMIN' ? 'Ban Quản Trị ITC (admin@itc.edu.vn)' : 'Giảng viên phụ trách lớp',
             role: currentUserRole === 'ADMIN' ? 'ADMIN' : 'TEACHER',
             action: 'CONFIG_SURVEY_QUESTIONS',
             actionLabel: 'Cấu hình đề khảo sát',
@@ -463,6 +465,12 @@ export const ConfigureSurveyModal = ({ classItem, currentUserRole = 'ADMIN', onC
                                             </div>
                                         </div>
 
+                                        {fileUploadName && (
+                                            <p className="text-[11px] text-slate-500 font-semibold">
+                                                Tệp đã chọn: <span className="text-indigo-700 font-bold">{fileUploadName}</span>
+                                            </p>
+                                        )}
+
                                         {fileMessage && (
                                             <div className={`p-3 rounded-xl text-xs font-semibold flex items-center gap-2 ${
                                                 fileMessage.type === 'success' 
@@ -534,7 +542,7 @@ export const ConfigureSurveyModal = ({ classItem, currentUserRole = 'ADMIN', onC
                                     Ngân Hàng Câu Hỏi Khảo Sát (Chọn những câu bạn muốn hỏi)
                                 </h4>
 
-                                {OFFICIAL_SURVEY_SECTIONS.map((sec, sIdx) => {
+                                {OFFICIAL_SURVEY_SECTIONS.map((sec) => {
                                     const secSelectedCount = sec.questions.filter(q => selectedIds.includes(q.id)).length;
 
                                     return (

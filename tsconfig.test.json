@@ -1,0 +1,29 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "outDir": ".test-dist",
+    "rootDir": ".",
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true
+  },
+  "include": [
+    "src/types/index.ts",
+    "src/lib/surveyQuestions.ts",
+    "src/lib/maintenanceAlerts.ts",
+    "src/lib/sentimentClassifier.ts",
+    "src/lib/scheduleUtils.ts",
+    "src/lib/apiAuth.ts",
+    "src/lib/csvUtils.ts",
+    "src/lib/labSeatStorage.ts",
+    "src/lib/criteriaApi.ts",
+    "src/lib/reviewMetrics.ts",
+    "src/lib/studentSyncUtils.ts",
+    "src/lib/auditLogger.ts",
+    "src/lib/classMetaStorage.ts",
+    "src/lib/supabaseClient.ts",
+    "tests/**/*.ts"
+  ]
+}

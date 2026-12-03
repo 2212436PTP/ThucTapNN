@@ -101,7 +101,7 @@ async function syncSupabaseAccounts() {
     const { data: existing } = await supabase.from('app_users').select('id, email').eq('code', s.code).maybeSingle();
     if (!existing) {
       // Create user in Auth
-      const { data: authData, error: authErr } = await supabase.auth.admin.createUser({
+      const { data: authData } = await supabase.auth.admin.createUser({
         email: s.email,
         password: 'password123',
         email_confirm: true,

@@ -3,9 +3,32 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Icons } from '../ui/Icons';
 import { addAuditLog } from '../../lib/auditLogger';
-import { AlertItem } from '../../types';
+import { saveGlobalLabMachines } from '../../lib/classMetaStorage';
+import {
+    LAB_ROOMS,
+    DEFAULT_LAB5_SEATS,
+    STORAGE_KEY_SEAT_MAP,
+    MachineStatus,
+    MachineSeatOverride,
+    doesClassMatchLabRoom,
+    getSeatOverrideKey,
+    normalizeSeatOverrides,
+    getRoomSeatOverride
+} from '../../lib/labSeatStorage';
+import { AlertCommentItem, AlertItem, ClassInfo, Review, RoomFacilitySummary } from '../../types';
 
-export type MachineStatus = 'GOOD' | 'WARNING_NETWORK' | 'BROKEN_HARDWARE' | 'UNDER_REPAIR';
+interface ClassAlertGroup {
+    classId: string;
+    classCode: string;
+    courseName: string;
+    room: string;
+    teacherName: string;
+    academicYear?: string;
+    alerts: AlertItem[];
+    studentComments: AlertCommentItem[];
+}
+
+export type { MachineStatus };
 
 export interface MachineSeatData {
     seatId: string;       // e.g. "M01", "M08", "M14"
@@ -27,12 +50,12 @@ export interface MachineSeatData {
 }
 
 interface LabSeatMapModalProps {
-    reviews?: any[];
-    classes?: any[];
+    reviews?: Review[];
+    classes?: ClassInfo[];
     alerts?: AlertItem[];
     warningThreshold?: number;
     setWarningThreshold?: (val: number) => void;
-    roomSummaries?: any[];
+    roomSummaries?: RoomFacilitySummary[];
     initialTab?: 'SEAT_MAP' | 'ALERTS';
     initialRoom?: string;
     onClose: () => void;
@@ -40,69 +63,12 @@ interface LabSeatMapModalProps {
     onViewClassReviews?: (classId: string) => void;
 }
 
-const STORAGE_KEY_SEAT_MAP = 'itc_lab_seat_statuses';
-
-// Pre-seeded status for realistic demo in Lab 5 and other labs
-const DEFAULT_LAB5_SEATS: Record<string, Partial<MachineSeatData>> = {
-    "M08": {
-        status: 'WARNING_NETWORK',
-        studentComplaints: [
-            {
-                date: '06/11/2026',
-                classCode: '2027',
-                mssv: '2110452',
-                comment: 'Cổng mạng LAN chập chờn, tải bài tập thực hành trên web môn học bị ngắt quãng liên tục.',
-                score: 2
-            }
-        ],
-        technicianNote: 'KTV đã kiểm tra, bấm lại đầu cáp RJ45 âm sàn.',
-        lastUpdated: '06/11/2026 14:30'
-    },
-    "M14": {
-        status: 'BROKEN_HARDWARE',
-        studentComplaints: [
-            {
-                date: '05/11/2026',
-                classCode: 'ITC_2026',
-                mssv: '2110389',
-                comment: 'Chuột quang bị liệt nút click trái, bàn phím kẹt phím cách (Space) và phím Enter.',
-                score: 1
-            }
-        ],
-        technicianNote: 'Cần thay chuột quang mới và vệ sinh cụm bàn phím số.',
-        lastUpdated: '05/11/2026 16:45'
-    },
-    "M22": {
-        status: 'UNDER_REPAIR',
-        studentComplaints: [
-            {
-                date: '04/11/2026',
-                classCode: 'ITC_2025',
-                mssv: '2210115',
-                comment: 'Máy bị lỗi màn hình xanh khi biên dịch mã nguồn C++, nghi ngờ RAM bị lỏng.',
-                score: 2
-            }
-        ],
-        technicianNote: 'Đang vệ sinh chân RAM và chạy chẩn đoán MemTest86.',
-        lastUpdated: '06/11/2026 09:15'
-    }
-};
-
-const LAB_ROOMS = [
-    { id: 'Phòng Lab 5', name: 'Phòng Lab 5 (Trung tâm)', totalSeats: 32, rows: 4, cols: 8 },
-    { id: 'Phòng Lab 1', name: 'Phòng Lab 1 (Thực hành cơ bản)', totalSeats: 32, rows: 4, cols: 8 },
-    { id: 'Phòng Lab 2', name: 'Phòng Lab 2 (Lập trình chuyên sâu)', totalSeats: 32, rows: 4, cols: 8 },
-    { id: 'Phòng Lab 6', name: 'Phòng Lab 6 (Đồ họa & Mạng)', totalSeats: 32, rows: 4, cols: 8 },
-    { id: 'Phòng A24', name: 'Phòng A24 (Hội trường máy tính)', totalSeats: 36, rows: 4, cols: 9 }
-];
-
 export const LabSeatMapModal: React.FC<LabSeatMapModalProps> = ({
     reviews = [],
     classes = [],
     alerts = [],
     warningThreshold = 3.0,
     setWarningThreshold,
-    roomSummaries = [],
     initialTab = 'SEAT_MAP',
     initialRoom = 'Phòng Lab 5',
     onClose,
@@ -112,7 +78,7 @@ export const LabSeatMapModal: React.FC<LabSeatMapModalProps> = ({
     const [activeTabMode, setActiveTabMode] = useState<'SEAT_MAP' | 'ALERTS'>(initialTab);
     const [selectedRoom, setSelectedRoom] = useState<string>(initialRoom);
     const [selectedSeat, setSelectedSeat] = useState<MachineSeatData | null>(null);
-    const [statusOverrides, setStatusOverrides] = useState<Record<string, Partial<MachineSeatData>>>({});
+    const [statusOverrides, setStatusOverrides] = useState<Record<string, MachineSeatOverride>>({});
     const [filterStatus, setFilterStatus] = useState<string>('ALL');
 
     // Technician edit state
@@ -148,7 +114,7 @@ export const LabSeatMapModal: React.FC<LabSeatMapModalProps> = ({
 
     // Gom nhóm cảnh báo theo lớp
     const classAlertGroups = useMemo(() => {
-        const map = new Map<string, any>();
+        const map = new Map<string, ClassAlertGroup>();
 
         alerts.forEach(alert => {
             const key = alert.classId || alert.classCode;
@@ -169,8 +135,8 @@ export const LabSeatMapModal: React.FC<LabSeatMapModalProps> = ({
             group.alerts.push(alert);
 
             if (alert.studentComments) {
-                alert.studentComments.forEach((c: any) => {
-                    if (!group.studentComments.some((item: any) => item.id === c.id)) {
+                alert.studentComments.forEach((c) => {
+                    if (!group.studentComments.some((item) => item.id === c.id)) {
                         group.studentComments.push(c);
                     }
                 });
@@ -192,9 +158,9 @@ export const LabSeatMapModal: React.FC<LabSeatMapModalProps> = ({
         return classAlertGroups.map(grp => {
             let classAlerts = grp.alerts;
             if (alertCategory === 'FACILITY') {
-                classAlerts = classAlerts.filter((a: any) => a.isMaintenance || a.category === 'FACILITY');
+                classAlerts = classAlerts.filter((a) => a.isMaintenance || a.category === 'FACILITY');
             } else if (alertCategory === 'TEACHING') {
-                classAlerts = classAlerts.filter((a: any) => !a.isMaintenance && a.category !== 'FACILITY');
+                classAlerts = classAlerts.filter((a) => !a.isMaintenance && a.category !== 'FACILITY');
             }
 
             return {
@@ -209,15 +175,15 @@ export const LabSeatMapModal: React.FC<LabSeatMapModalProps> = ({
                 const matchCode = grp.classCode.toLowerCase().includes(q);
                 const matchCourse = grp.courseName.toLowerCase().includes(q);
                 const matchRoom = grp.room.toLowerCase().includes(q);
-                const matchAlert = grp.alerts.some((a: any) => a.critName.toLowerCase().includes(q));
-                const matchComment = grp.studentComments.some((c: any) => c.comment.toLowerCase().includes(q));
+                const matchAlert = grp.alerts.some((a) => a.critName.toLowerCase().includes(q));
+                const matchComment = grp.studentComments.some((c) => c.comment.toLowerCase().includes(q));
                 if (!matchCode && !matchCourse && !matchRoom && !matchAlert && !matchComment) return false;
             }
             return true;
         });
     }, [classAlertGroups, alertCategory, alertRoomFilter, searchAlertQuery]);
 
-    const getAlertIcon = (alert: any) => {
+    const getAlertIcon = (alert: AlertItem) => {
         const text = (alert.critName + ' ' + (alert.fullQuestion || '')).toLowerCase();
         if (text.includes('máy tính') || text.includes('phần mềm') || text.includes('chuột') || text.includes('bàn phím') || text.includes('thiết bị')) {
             return <Icons.Monitor className="w-4 h-4 text-blue-600" />;
@@ -231,19 +197,28 @@ export const LabSeatMapModal: React.FC<LabSeatMapModalProps> = ({
         return <Icons.AlertTriangle className="w-4 h-4 text-amber-600" />;
     };
 
-    // Load persisted overrides from localStorage
+    // Load persisted overrides (room-scoped) from localStorage & listen for cloud updates
     useEffect(() => {
-        try {
-            const raw = localStorage.getItem(STORAGE_KEY_SEAT_MAP);
-            if (raw) {
-                setStatusOverrides(JSON.parse(raw));
-            } else {
-                localStorage.setItem(STORAGE_KEY_SEAT_MAP, JSON.stringify(DEFAULT_LAB5_SEATS));
-                setStatusOverrides(DEFAULT_LAB5_SEATS);
+        const loadOverrides = () => {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY_SEAT_MAP);
+                if (raw) {
+                    const normalized = normalizeSeatOverrides(JSON.parse(raw));
+                    setStatusOverrides(normalized);
+                    localStorage.setItem(STORAGE_KEY_SEAT_MAP, JSON.stringify(normalized));
+                } else {
+                    const seeded = normalizeSeatOverrides(null);
+                    localStorage.setItem(STORAGE_KEY_SEAT_MAP, JSON.stringify(seeded));
+                    setStatusOverrides(seeded);
+                }
+            } catch {
+                setStatusOverrides(normalizeSeatOverrides(null));
             }
-        } catch {
-            setStatusOverrides(DEFAULT_LAB5_SEATS);
-        }
+        };
+
+        loadOverrides();
+        window.addEventListener('lab_machines_updated', loadOverrides);
+        return () => window.removeEventListener('lab_machines_updated', loadOverrides);
     }, []);
 
     const activeRoomConfig = useMemo(() => {
@@ -261,20 +236,23 @@ export const LabSeatMapModal: React.FC<LabSeatMapModalProps> = ({
             const seatId = `M${seatNumStr}`;
             const rowIndex = Math.floor((i - 1) / cols) + 1;
             const rowLabel = `Dãy ${rowIndex}`;
-            const ipAddress = `192.168.5.${100 + i}`;
+            const ipAddress = `${activeRoomConfig.subnet}.${100 + i}`;
 
-            // Check override
-            const override = statusOverrides[seatId];
+            // Check room-scoped override
+            const override = getRoomSeatOverride(statusOverrides, selectedRoom, seatId);
 
             // Check student reviews mentioning this machine in comments
             const machineReviews = reviews.filter(r => {
                 const comment = (r.comment || '').toLowerCase();
-                const assetLoc = (r.assetLocation || r.asset_location || '').toLowerCase();
+                const assetLoc = String(r.assetLocation || r.asset_location || r.ratings?.asset_location || '').toLowerCase();
                 const targetStr = `máy ${i}`.toLowerCase();
                 const targetStr0 = `máy 0${i}`.toLowerCase();
                 const targetM = `m${seatNumStr}`.toLowerCase();
 
-                const inRoom = !r.classId || classes.some(c => c.id === r.classId && (c.room === selectedRoom || selectedRoom.includes(c.room)));
+                const inRoom = !r.classId || classes.some(c =>
+                    c.id === r.classId &&
+                    doesClassMatchLabRoom(c.room, selectedRoom)
+                );
                 if (!inRoom) return false;
 
                 return comment.includes(targetStr) || 
@@ -284,12 +262,16 @@ export const LabSeatMapModal: React.FC<LabSeatMapModalProps> = ({
                        assetLoc.includes(targetStr0);
             });
 
-            const complaints = machineReviews.map(r => ({
-                date: r.createdAt ? new Date(r.createdAt).toLocaleDateString('vi-VN') : 'Gần đây',
-                classCode: classes.find(c => c.id === r.classId)?.code || 'Lớp học',
-                comment: r.comment || '',
-                score: r.ratings?.facility || 2
-            }));
+            const complaints = machineReviews.map(r => {
+                const rawScore = r.ratings?.facility;
+                const parsedScore = typeof rawScore === 'number' ? rawScore : (parseFloat(String(rawScore || '')) || 2);
+                return {
+                    date: r.createdAt ? new Date(r.createdAt).toLocaleDateString('vi-VN') : 'Gần đây',
+                    classCode: classes.find(c => c.id === r.classId)?.code || 'Lớp học',
+                    comment: r.comment || '',
+                    score: parsedScore
+                };
+            });
 
             // Merge complaints from defaults
             const defaultComplaints = (selectedRoom === 'Phòng Lab 5' && DEFAULT_LAB5_SEATS[seatId]?.studentComplaints) 
@@ -304,7 +286,7 @@ export const LabSeatMapModal: React.FC<LabSeatMapModalProps> = ({
             } else if (selectedRoom === 'Phòng Lab 5' && DEFAULT_LAB5_SEATS[seatId]?.status) {
                 computedStatus = DEFAULT_LAB5_SEATS[seatId].status!;
             } else if (allComplaints.length > 0) {
-                const hasLow = allComplaints.some(c => (c.score || 5) <= 2);
+                const hasLow = allComplaints.some(c => (Number(c.score) || 5) <= 2);
                 computedStatus = hasLow ? 'BROKEN_HARDWARE' : 'WARNING_NETWORK';
             }
 
@@ -314,10 +296,12 @@ export const LabSeatMapModal: React.FC<LabSeatMapModalProps> = ({
                 room: selectedRoom,
                 rowLabel,
                 status: computedStatus,
-                hardwareSpec: 'Core i5-12400 | 16GB RAM | SSD 512GB | Dell 24"',
+                hardwareSpec: activeRoomConfig.hardwareSpec,
                 ipAddress,
                 studentComplaints: allComplaints,
-                technicianNote: override?.technicianNote || (selectedRoom === 'Phòng Lab 5' ? DEFAULT_LAB5_SEATS[seatId]?.technicianNote : undefined),
+                technicianNote: override?.technicianNote !== undefined
+                    ? override.technicianNote
+                    : (selectedRoom === 'Phòng Lab 5' ? DEFAULT_LAB5_SEATS[seatId]?.technicianNote : undefined),
                 lastUpdated: override?.lastUpdated || (selectedRoom === 'Phòng Lab 5' ? DEFAULT_LAB5_SEATS[seatId]?.lastUpdated : undefined)
             });
         }
@@ -363,13 +347,14 @@ export const LabSeatMapModal: React.FC<LabSeatMapModalProps> = ({
             })
         };
 
+        const overrideKey = getSeatOverrideKey(selectedRoom, selectedSeat.seatId);
         const newOverrides = {
             ...statusOverrides,
-            [selectedSeat.seatId]: updatedSeat
+            [overrideKey]: updatedSeat
         };
 
         setStatusOverrides(newOverrides);
-        localStorage.setItem(STORAGE_KEY_SEAT_MAP, JSON.stringify(newOverrides));
+        saveGlobalLabMachines(newOverrides, classes[0]?.id);
 
         // System Audit Log
         addAuditLog({
@@ -481,6 +466,7 @@ export const LabSeatMapModal: React.FC<LabSeatMapModalProps> = ({
                         )}
                         <button
                             onClick={onClose}
+                            title="Đóng (Esc)"
                             className="w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white flex items-center justify-center transition font-bold"
                         >
                             <Icons.X className="w-5 h-5" />
@@ -501,7 +487,7 @@ export const LabSeatMapModal: React.FC<LabSeatMapModalProps> = ({
                             }`}
                         >
                             <Icons.Monitor className="w-4 h-4" />
-                            <span>Sơ Đồ Lưới Ghế Ngồi (32 Máy / Phòng)</span>
+                            <span>Sơ Đồ Lưới Ghế Ngồi ({activeRoomConfig.totalSeats} Máy / Phòng)</span>
                         </button>
 
                         <button
@@ -629,10 +615,15 @@ export const LabSeatMapModal: React.FC<LabSeatMapModalProps> = ({
                                     </span>
                                 </div>
 
-                                {/* SEAT GRID (4 ROWS x 8 COLUMNS) */}
+                                {/* SEAT GRID (4 ROWS x 8/9 COLUMNS) */}
                                 <div className="space-y-4 my-2">
-                                    {[1, 2, 3, 4].map(rowIndex => {
-                                        const rowSeats = seatsData.filter(s => s.rowLabel === `Dãy ${rowIndex}`);
+                                    {filteredSeats.length === 0 ? (
+                                        <div className="py-10 text-center text-xs text-slate-400 italic border border-dashed border-slate-200 rounded-2xl">
+                                            Không có máy trạm nào trong {selectedRoom} khớp với bộ lọc trạng thái đã chọn.
+                                        </div>
+                                    ) : [1, 2, 3, 4].map(rowIndex => {
+                                        const rowSeats = filteredSeats.filter(s => s.rowLabel === `Dãy ${rowIndex}`);
+                                        if (rowSeats.length === 0) return null;
                                         return (
                                             <div key={rowIndex} className="space-y-1">
                                                 <div className="flex items-center justify-between px-1">
@@ -644,7 +635,7 @@ export const LabSeatMapModal: React.FC<LabSeatMapModalProps> = ({
                                                     </span>
                                                 </div>
 
-                                                <div className="grid grid-cols-4 sm:grid-cols-8 gap-2.5">
+                                                <div className={activeRoomConfig.cols === 9 ? 'grid grid-cols-3 sm:grid-cols-9 gap-2' : 'grid grid-cols-4 sm:grid-cols-8 gap-2.5'}>
                                                     {rowSeats.map(seat => {
                                                         const isSelected = selectedSeat?.seatId === seat.seatId;
 
@@ -711,7 +702,7 @@ export const LabSeatMapModal: React.FC<LabSeatMapModalProps> = ({
                                     </div>
                                     <div className="flex items-center gap-2">
                                         <Icons.Wifi className="w-3.5 h-3.5 text-indigo-500" />
-                                        <span>Access Point Wi-Fi: ITC_LAB05_5G</span>
+                                        <span>Access Point Wi-Fi: {activeRoomConfig.wifiAp}</span>
                                     </div>
                                 </div>
                             </div>
@@ -747,7 +738,7 @@ export const LabSeatMapModal: React.FC<LabSeatMapModalProps> = ({
                                                 CẤU HÌNH PHẦN CỨNG MÁY TRẠM
                                             </span>
                                             <p className="text-xs font-bold text-slate-700">{selectedSeat.hardwareSpec}</p>
-                                            <p className="text-[11px] text-slate-500">Hệ điều hành: Windows 11 Education 64-bit | Đã cài VS Code, DevC++, Office 2021</p>
+                                            <p className="text-[11px] text-slate-500">Hệ điều hành: {activeRoomConfig.softwareStack}</p>
                                         </div>
 
                                         {/* Student Complaints for this seat */}
@@ -964,14 +955,16 @@ export const LabSeatMapModal: React.FC<LabSeatMapModalProps> = ({
                             <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                                 <div className="flex items-center gap-2 flex-wrap">
                                     <div className="flex items-center gap-1">
-                                        {[
-                                            { id: 'ALL', label: 'Tất cả vấn đề' },
-                                            { id: 'FACILITY', label: 'Thiết bị & Phòng máy' },
-                                            { id: 'TEACHING', label: 'Giảng dạy' }
-                                        ].map(cat => (
+                                        {(
+                                            [
+                                                { id: 'ALL', label: 'Tất cả vấn đề' },
+                                                { id: 'FACILITY', label: 'Thiết bị & Phòng máy' },
+                                                { id: 'TEACHING', label: 'Giảng dạy' }
+                                            ] as const
+                                        ).map(cat => (
                                             <button
                                                 key={cat.id}
-                                                onClick={() => setAlertCategory(cat.id as any)}
+                                                onClick={() => setAlertCategory(cat.id)}
                                                 className={`px-3 py-1 rounded-lg text-xs font-bold transition ${
                                                     alertCategory === cat.id
                                                         ? 'bg-slate-900 text-white shadow-xs'
@@ -1017,8 +1010,8 @@ export const LabSeatMapModal: React.FC<LabSeatMapModalProps> = ({
                         <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5 bg-slate-50/70">
                             {filteredClassAlertGroups.length > 0 ? (
                                 filteredClassAlertGroups.map((group) => {
-                                    const hasMaintenance = group.alerts.some((a: any) => a.isMaintenance);
-                                    const hasCritical = group.alerts.some((a: any) => (a.lowestScore ?? 5) <= 1.5 || Number(a.score) < 2.0);
+                                    const hasMaintenance = group.alerts.some((a) => a.isMaintenance);
+                                    const hasCritical = group.alerts.some((a) => (a.lowestScore ?? 5) <= 1.5 || Number(a.score) < 2.0);
 
                                     return (
                                         <div 
@@ -1082,7 +1075,7 @@ export const LabSeatMapModal: React.FC<LabSeatMapModalProps> = ({
                                                 </p>
 
                                                 <div className="grid grid-cols-1 gap-2">
-                                                    {group.alerts.map((alert: any) => {
+                                                    {group.alerts.map((alert) => {
                                                         const lowest = alert.lowestScore ?? Number(alert.score);
                                                         const isCrit = lowest <= 1.5 || Number(alert.score) < 2.0;
 
@@ -1157,7 +1150,7 @@ export const LabSeatMapModal: React.FC<LabSeatMapModalProps> = ({
                                                             Ý kiến phản ánh thực tế từ học viên lớp này ({group.studentComments.length}):
                                                         </p>
                                                         <div className="space-y-1.5">
-                                                            {group.studentComments.map((c: any) => {
+                                                            {group.studentComments.map((c) => {
                                                                 const assetMatch = (c.comment || '').match(/\[Vị trí thiết bị:\s*([^\]]+)\]/i);
                                                                 const assetTag = assetMatch ? assetMatch[1].trim() : null;
                                                                 const cleanComment = assetTag ? c.comment.replace(/\[Vị trí thiết bị:\s*[^\]]+\]/i, '').trim() : c.comment;

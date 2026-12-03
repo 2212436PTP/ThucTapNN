@@ -1,7 +1,9 @@
+import { saveAuditLogsToCloud } from './classMetaStorage';
+
 /**
  * Module quản lý Nhật ký Thao tác Hệ thống (System Audit Logs)
  * Ghi vết toàn bộ hành vi quản trị: cấu hình đề khảo sát, thêm/sửa sinh viên,
- * giải trình giảng viên, biên bản kỹ thuật viên phòng máy.
+ * giải trình giảng viên, biên bản kỹ thuật viên phòng máy (đồng bộ Cloud + localStorage).
  */
 
 export interface AuditLogItem {
@@ -22,7 +24,7 @@ const INITIAL_LOGS: AuditLogItem[] = [
     {
         id: 'log_001',
         timestamp: new Date(Date.now() - 35 * 60 * 1000).toISOString(),
-        actor: 'Ban Quản Trị ITC (admin@dlu.edu.vn)',
+        actor: 'Ban Quản Trị ITC (admin@itc.edu.vn)',
         role: 'ADMIN',
         action: 'UPDATE_MAINTENANCE_STATUS',
         actionLabel: 'Xử lý sự cố phòng máy',
@@ -33,7 +35,7 @@ const INITIAL_LOGS: AuditLogItem[] = [
     {
         id: 'log_002',
         timestamp: new Date(Date.now() - 2 * 3600 * 1000).toISOString(),
-        actor: 'PGS. TS. Nguyễn Thanh Tùng (gv.tungnt@dlu.edu.vn)',
+        actor: 'PGS. TS. Nguyễn Thanh Tùng (thanhtung@dlu.edu.vn)',
         role: 'TEACHER',
         action: 'UPDATE_TEACHER_NOTE',
         actionLabel: 'Ghi chú giải trình GV',
@@ -44,7 +46,7 @@ const INITIAL_LOGS: AuditLogItem[] = [
     {
         id: 'log_003',
         timestamp: new Date(Date.now() - 5 * 3600 * 1000).toISOString(),
-        actor: 'Ban Quản Trị ITC (admin@dlu.edu.vn)',
+        actor: 'Ban Quản Trị ITC (admin@itc.edu.vn)',
         role: 'ADMIN',
         action: 'UPDATE_STUDENTS_COUNT',
         actionLabel: 'Cập nhật sĩ số lớp',
@@ -55,7 +57,7 @@ const INITIAL_LOGS: AuditLogItem[] = [
     {
         id: 'log_004',
         timestamp: new Date(Date.now() - 14 * 3600 * 1000).toISOString(),
-        actor: 'ThS. Nguyễn Ngọc Hà (gv.hannt@dlu.edu.vn)',
+        actor: 'ThS. Nguyễn Ngọc Hà (ngocha@dlu.edu.vn)',
         role: 'TEACHER',
         action: 'CONFIG_SURVEY_QUESTIONS',
         actionLabel: 'Cấu hình đề khảo sát',
@@ -66,7 +68,7 @@ const INITIAL_LOGS: AuditLogItem[] = [
     {
         id: 'log_005',
         timestamp: new Date(Date.now() - 24 * 3600 * 1000).toISOString(),
-        actor: 'Ban Quản Trị ITC (admin@dlu.edu.vn)',
+        actor: 'Ban Quản Trị ITC (admin@itc.edu.vn)',
         role: 'ADMIN',
         action: 'EXPORT_REPORT',
         actionLabel: 'Xuất báo cáo định kỳ',
@@ -75,6 +77,15 @@ const INITIAL_LOGS: AuditLogItem[] = [
         badgeClass: 'bg-indigo-50 text-indigo-800 border-indigo-200'
     }
 ];
+
+export function formatActorLabel(
+    user?: { name?: string | null; email?: string | null } | null,
+    fallback = 'Ban Quản Trị ITC (admin@itc.edu.vn)'
+): string {
+    if (!user?.name && !user?.email) return fallback;
+    if (user.name && user.email) return `${user.name} (${user.email})`;
+    return user.name || user.email || fallback;
+}
 
 export function getAuditLogs(): AuditLogItem[] {
     if (typeof window === 'undefined') return INITIAL_LOGS;
@@ -115,6 +126,8 @@ export function addAuditLog(entry: {
             const current = getAuditLogs();
             const updated = [newItem, ...current].slice(0, 100); // giữ 100 log mới nhất
             localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+            window.dispatchEvent(new Event('audit_logs_updated'));
+            saveAuditLogsToCloud(updated);
         } catch (e) {
             console.error('Lỗi ghi audit log:', e);
         }
@@ -126,6 +139,9 @@ export function addAuditLog(entry: {
 export function clearAuditLogs(): void {
     if (typeof window !== 'undefined') {
         localStorage.removeItem(STORAGE_KEY);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(INITIAL_LOGS));
+        window.dispatchEvent(new Event('audit_logs_updated'));
+        saveAuditLogsToCloud(INITIAL_LOGS);
     }
 }
 

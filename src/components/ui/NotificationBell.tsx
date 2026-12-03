@@ -2,6 +2,8 @@
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Icons } from './Icons';
+import { AppUser, ClassInfo, Course, Review, Teacher } from '../../types';
+import type { ClassStudentItem } from '../../lib/classMetaStorage';
 
 export interface NotificationItem {
     id: string;
@@ -16,11 +18,11 @@ export interface NotificationItem {
 
 interface NotificationBellProps {
     role: 'ADMIN' | 'TEACHER' | 'STUDENT';
-    currentUser?: any;
-    classes: any[];
-    courses: any[];
-    teachers: any[];
-    reviews: any[];
+    currentUser?: AppUser | null;
+    classes: ClassInfo[];
+    courses: Course[];
+    teachers: Teacher[];
+    reviews: Review[];
 }
 
 export const NotificationBell: React.FC<NotificationBellProps> = ({
@@ -28,13 +30,16 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
     currentUser,
     classes = [],
     courses = [],
-    teachers = [],
+    teachers: _teachers = [],
     reviews = []
 }) => {
+    void _teachers;
     const [isOpen, setIsOpen] = useState(false);
-    const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+    const [extraReadIds, setExtraReadIds] = useState<string[]>([]);
     const [filterMode, setFilterMode] = useState<'ALL' | 'UNREAD'>('ALL');
     const dropdownRef = useRef<HTMLDivElement>(null);
+
+    const storageKey = `itc_read_notifs_${role}_${currentUser?.code || currentUser?.id || 'guest'}`;
 
     // Đóng dropdown khi click bên ngoài
     useEffect(() => {
@@ -47,10 +52,9 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
         return () => document.removeEventListener('mousedown', handleClickOutside);
     }, []);
 
-    // Khởi tạo thông báo động theo role
-    useEffect(() => {
+    // Khởi tạo thông báo động theo role (thuần derived memo, không setState trong effect)
+    const notifications = useMemo<NotificationItem[]>(() => {
         const items: NotificationItem[] = [];
-        const now = new Date();
 
         if (role === 'STUDENT' && currentUser) {
             // 1. Thông báo cho Sinh viên
@@ -60,7 +64,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
             const checkIfSubmitted = (classId: string) => {
                 const hasInRev = reviews.some(r => 
                     (r.classId === classId || r.class_id === classId) && 
-                    (r.ratings?.student_code?.trim().toLowerCase() === myCode)
+                    (String(r.ratings?.student_code || '').trim().toLowerCase() === myCode)
                 );
                 if (hasInRev) return true;
 
@@ -68,8 +72,8 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
                     try {
                         const raw = localStorage.getItem(`itc_class_students_${classId}`);
                         if (raw) {
-                            const list = JSON.parse(raw);
-                            const st = list.find((item: any) => item.code?.trim().toLowerCase() === myCode);
+                            const list = JSON.parse(raw) as ClassStudentItem[];
+                            const st = list.find((item) => item.code?.trim().toLowerCase() === myCode);
                             if (st?.hasSubmitted) return true;
                         }
                     } catch {}
@@ -135,7 +139,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
 
         } else if (role === 'TEACHER') {
             // 2. Thông báo cho Giảng viên
-            const myTeacherId = currentUser?.id;
+            const myTeacherId = currentUser?.id || '';
             const myClasses = classes.filter(c => {
                 const assigned = c.teacherIds && c.teacherIds.length > 0 ? c.teacherIds : [c.teacherId];
                 return assigned.includes(myTeacherId);
@@ -145,11 +149,11 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
                 const classRev = reviews.filter(r => r.classId === c.id || r.class_id === c.id);
                 if (classRev.length > 0) {
                     items.push({
-                        id: `notif_tc_rev_${c.id}`,
+                        id: `notif_tc_rev_${c.id}_${classRev.length}`,
                         type: 'REVIEW_RECEIVED',
-                        title: `Nhận ${classRev.length} phiếu đánh giá mới - Lớp ${c.code}`,
-                        content: `Sinh viên lớp ${c.code} vừa nộp các đánh giá mới. Bạn có thể xem nhận xét và ghi chú giải trình phản hồi.`,
-                        timestamp: 'Hôm nay',
+                        title: `Nhận ${classRev.length} phiếu đánh giá - Lớp ${c.code}`,
+                        content: `Sinh viên lớp ${c.code} đã nộp ${classRev.length} phiếu đánh giá. Bạn có thể xem nhận xét và ghi chú giải trình phản hồi.`,
+                        timestamp: 'Cập nhật mới nhất',
                         isRead: false,
                         severity: 'MEDIUM'
                     });
@@ -159,11 +163,11 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
                 const badComments = classRev.filter(r => (r.comment && r.comment.length > 10) && !r.teacherNote);
                 if (badComments.length > 0) {
                     items.push({
-                        id: `notif_tc_bad_${c.id}`,
+                        id: `notif_tc_bad_${c.id}_${badComments.length}`,
                         type: 'FEEDBACK',
                         title: `Ý kiến học viên cần lưu ý - Lớp ${c.code}`,
                         content: `Có ${badComments.length} ý kiến góp ý của sinh viên tại lớp ${c.code} đang chờ bạn phản hồi.`,
-                        timestamp: '1 giờ trước',
+                        timestamp: 'Cần phản hồi',
                         isRead: false,
                         severity: 'HIGH'
                     });
@@ -181,31 +185,46 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
             });
 
         } else if (role === 'ADMIN') {
-            // 3. Thông báo cho Trung tâm (Admin)
-            // Phát hiện đánh giá điểm thấp hoặc phản ánh sự cố phòng máy
-            reviews.slice(0, 15).forEach((r, idx) => {
-                const isCritical = r.comment && (
-                    r.comment.toLowerCase().includes('hỏng') || 
-                    r.comment.toLowerCase().includes('chuột') || 
-                    r.comment.toLowerCase().includes('máy') ||
-                    r.comment.toLowerCase().includes('lạnh') ||
-                    r.comment.toLowerCase().includes('yếu')
+            // 3. Thông báo cho Trung tâm (Admin): cảnh báo khẩn, bình luận sự cố phòng máy, tổng kết
+            const criticalReviews = reviews.filter(r => {
+                const lower = (r.comment || '').toLowerCase();
+                const hasFacilityKeyword = (
+                    lower.includes('hỏng') ||
+                    lower.includes('chuột') ||
+                    lower.includes('máy') ||
+                    lower.includes('lạnh') ||
+                    lower.includes('yếu') ||
+                    lower.includes('lag')
                 );
+                return Boolean(r.isEscalated || hasFacilityKeyword);
+            });
 
+            criticalReviews.slice(0, 6).forEach((r) => {
                 const c = classes.find(cls => cls.id === r.classId || cls.id === r.class_id);
-                const classCode = c?.code || 'Khóa học';
+                const classCode = c?.code || 'Lớp học';
+                const createdRaw = r.createdAt || r.created_at;
+                const createdStr = createdRaw
+                    ? new Date(createdRaw).toLocaleString('vi-VN', {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                        day: '2-digit',
+                        month: '2-digit'
+                    })
+                    : 'Vừa xong';
 
-                if (isCritical && idx < 4) {
-                    items.push({
-                        id: `notif_ad_crit_${r.id}`,
-                        type: 'CRITICAL_ALERT',
-                        title: `Sự cố phòng máy báo từ Lớp ${classCode}`,
-                        content: `Học viên phản ánh: "${r.comment.slice(0, 80)}..." tại phòng ${c?.room || 'Lab'}. Kỹ thuật viên cần xử lý.`,
-                        timestamp: `${(idx + 1) * 15} phút trước`,
-                        isRead: false,
-                        severity: 'HIGH'
-                    });
-                }
+                items.push({
+                    id: `notif_ad_crit_${r.id}`,
+                    type: 'CRITICAL_ALERT',
+                    title: r.isEscalated
+                        ? `Báo cáo khẩn từ Lớp ${classCode}`
+                        : `Sự cố phòng máy báo từ Lớp ${classCode}`,
+                    content: r.comment
+                        ? `Học viên phản ánh: "${r.comment.slice(0, 80)}${r.comment.length > 80 ? '...' : ''}" tại ${c?.room || 'phòng Lab'}.`
+                        : `Phiếu đánh giá mức thấp cần Ban Quản Trị và Kỹ thuật viên kiểm tra tại ${c?.room || 'phòng Lab'}.`,
+                    timestamp: createdStr,
+                    isRead: r.status === 'RESOLVED',
+                    severity: 'HIGH'
+                });
             });
 
             // Đánh giá mới nhận
@@ -232,20 +251,21 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
             });
         }
 
-        // Lấy danh sách ID đã đọc từ LocalStorage
-        try {
-            const storageKey = `itc_read_notifs_${role}_${currentUser?.code || currentUser?.id || 'guest'}`;
-            const rawRead = localStorage.getItem(storageKey);
-            const readIds: string[] = rawRead ? JSON.parse(rawRead) : [];
-            const updated = items.map(it => ({
-                ...it,
-                isRead: readIds.includes(it.id) || it.isRead
-            }));
-            setNotifications(updated);
-        } catch {
-            setNotifications(items);
+        let persistedReadIds: string[] = [];
+        if (typeof window !== 'undefined') {
+            try {
+                const rawRead = localStorage.getItem(storageKey);
+                persistedReadIds = rawRead ? (JSON.parse(rawRead) as string[]) : [];
+            } catch {
+                persistedReadIds = [];
+            }
         }
-    }, [role, currentUser, classes, courses, teachers, reviews]);
+        const readSet = new Set([...persistedReadIds, ...extraReadIds]);
+        return items.map((it) => ({
+            ...it,
+            isRead: readSet.has(it.id) || it.isRead
+        }));
+    }, [role, currentUser, classes, courses, reviews, storageKey, extraReadIds]);
 
     // Số lượng thông báo chưa đọc
     const unreadCount = useMemo(() => {
@@ -254,12 +274,13 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
 
     // Đánh dấu 1 thông báo đã đọc
     const handleMarkAsRead = (id: string) => {
-        const updated = notifications.map(n => n.id === id ? { ...n, isRead: true } : n);
-        setNotifications(updated);
+        const nextIds = Array.from(new Set([
+            ...extraReadIds,
+            ...notifications.filter(n => n.isRead || n.id === id).map(n => n.id)
+        ]));
+        setExtraReadIds(nextIds);
         try {
-            const storageKey = `itc_read_notifs_${role}_${currentUser?.code || currentUser?.id || 'guest'}`;
-            const readIds = updated.filter(n => n.isRead).map(n => n.id);
-            localStorage.setItem(storageKey, JSON.stringify(readIds));
+            localStorage.setItem(storageKey, JSON.stringify(nextIds));
         } catch (e) {
             console.error(e);
         }
@@ -267,12 +288,10 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
 
     // Đánh dấu tất cả đã đọc
     const handleMarkAllAsRead = () => {
-        const updated = notifications.map(n => ({ ...n, isRead: true }));
-        setNotifications(updated);
+        const nextIds = Array.from(new Set([...extraReadIds, ...notifications.map(n => n.id)]));
+        setExtraReadIds(nextIds);
         try {
-            const storageKey = `itc_read_notifs_${role}_${currentUser?.code || currentUser?.id || 'guest'}`;
-            const readIds = updated.map(n => n.id);
-            localStorage.setItem(storageKey, JSON.stringify(readIds));
+            localStorage.setItem(storageKey, JSON.stringify(nextIds));
         } catch (e) {
             console.error(e);
         }

@@ -1,5 +1,4 @@
-import { AlertItem, RoomFacilitySummary } from '../types';
-import { OFFICIAL_SURVEY_SECTIONS } from './surveyQuestions';
+import { AlertItem, ClassInfo, Course, Review, RoomFacilitySummary, Teacher } from '../types';
 
 export interface QuestionMeta {
     id: string;
@@ -109,29 +108,29 @@ export const getQuestionMeta = (key: string): QuestionMeta => {
  * Main engine to compute granular alerts and maintenance issues
  */
 export function computeMaintenanceAlerts(
-    reviews: any[],
-    classes: any[],
-    courses: any[],
-    teachers: any[],
+    reviews: Review[],
+    classes: ClassInfo[],
+    courses: Course[],
+    teachers: Teacher[],
     warningThreshold: number
 ): AlertItem[] {
     const alerts: AlertItem[] = [];
 
     // Helper to get teacher name(s)
-    const getTeacherNames = (cls: any) => {
+    const getTeacherNames = (cls: ClassInfo) => {
         const assignedIds = cls.teacherIds || (cls.teacherId ? [cls.teacherId] : []);
-        const assignedTeachers = teachers.filter((t: any) => assignedIds.includes(t.id));
+        const assignedTeachers = teachers.filter((t) => assignedIds.includes(t.id));
         if (assignedTeachers.length > 0) {
-            return assignedTeachers.map((t: any) => t.name).join(', ');
+            return assignedTeachers.map((t) => t.name).join(', ');
         }
-        const single = teachers.find((t: any) => t.id === cls.teacherId);
+        const single = teachers.find((t) => t.id === cls.teacherId);
         return single ? single.name : 'Chưa phân công';
     };
 
     classes.forEach(c => {
-        const course = courses.find((cr: any) => cr.id === c.courseId);
+        const course = courses.find((cr) => cr.id === c.courseId);
         const teacherName = getTeacherNames(c);
-        const classReviews = reviews.filter((r: any) => r.classId === c.id);
+        const classReviews = reviews.filter((r) => r.classId === c.id);
 
         if (classReviews.length === 0) return;
 
@@ -141,7 +140,7 @@ export function computeMaintenanceAlerts(
         classReviews.forEach(r => {
             const ratings = r.ratings || {};
             Object.entries(ratings).forEach(([key, val]) => {
-                const numVal = typeof val === 'number' ? val : parseFloat(val as string);
+                const numVal = typeof val === 'number' ? val : parseFloat(String(val));
                 if (isNaN(numVal) || numVal <= 0) return;
 
                 if (!ratingsMap[key]) {
@@ -160,8 +159,8 @@ export function computeMaintenanceAlerts(
 
         // Collect all bad or informative comments from this class
         const classComments = classReviews
-            .filter((r: any) => (r.comment && r.comment.trim().length > 0) || r.isEscalated)
-            .map((r: any) => ({
+            .filter((r) => (r.comment && r.comment.trim().length > 0) || r.isEscalated)
+            .map((r) => ({
                 id: r.id,
                 comment: r.comment || '(Học viên không để lại lời bình)',
                 status: r.status || 'OPEN',
@@ -252,17 +251,18 @@ export function computeMaintenanceAlerts(
  * Aggregates room-by-room hardware & facility condition
  */
 export function computeRoomFacilitySummaries(
-    reviews: any[],
-    classes: any[],
-    courses: any[]
+    reviews: Review[],
+    classes: ClassInfo[],
+    _courses?: Course[]
 ): RoomFacilitySummary[] {
+    void _courses;
     const roomMap: Record<string, {
         classes: Set<string>;
         pcScores: number[];
         wifiScores: number[];
         acScores: number[];
         generalScores: number[];
-        comments: any[];
+        comments: Review[];
     }> = {};
 
     classes.forEach(c => {
@@ -279,7 +279,7 @@ export function computeRoomFacilitySummaries(
         }
         roomMap[roomName].classes.add(c.code);
 
-        const classReviews = reviews.filter((r: any) => r.classId === c.id);
+        const classReviews = reviews.filter((r) => r.classId === c.id);
         classReviews.forEach(r => {
             const ratings = r.ratings || {};
             
@@ -311,7 +311,6 @@ export function computeRoomFacilitySummaries(
         const pcScore = avg(data.pcScores);
         const wifiScore = avg(data.wifiScores);
         const acScore = avg(data.acScores);
-        const genScore = avg(data.generalScores);
         const allScores = [...data.pcScores, ...data.wifiScores, ...data.acScores, ...data.generalScores];
         const overall = avg(allScores);
 

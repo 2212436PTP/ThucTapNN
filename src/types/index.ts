@@ -1,4 +1,16 @@
+import type { ReviewRatingsMap } from '../lib/reviewMetrics';
+
 export type Role = 'ADMIN' | 'TEACHER' | 'STUDENT';
+
+export interface AppUser {
+    id: string;
+    code?: string;
+    name: string;
+    email?: string;
+    dept?: string;
+    role: Role;
+    created_at?: string;
+}
 
 export interface Course {
     id: string;
@@ -19,19 +31,36 @@ export interface Teacher {
 export interface ClassInfo {
     id: string;
     courseId: string;
+    course_id?: string;
+    courseName?: string;
     teacherId: string;
+    teacher_id?: string;
     teacherIds?: string[];
     academicYear?: string;
     code: string;
     room: string;
     schedule: string;
     studentsCount: number;
-    status: 'OPEN_SURVEY' | 'CLOSED_SURVEY';
+    students_count?: number;
+    status: 'OPEN_SURVEY' | 'CLOSED_SURVEY' | 'OPEN' | 'CLOSED';
     surveyConfig?: {
         mode?: 'DEFAULT_30' | 'CUSTOM';
         selectedQuestionIds?: number[];
         customQuestions?: { id: number; text: string; group: string }[];
     };
+}
+
+export interface DbClassRow {
+    id: string;
+    course_id: string;
+    teacher_id: string;
+    code: string;
+    room: string;
+    schedule: string;
+    students_count?: number;
+    studentsCount?: number;
+    status: 'OPEN_SURVEY' | 'CLOSED_SURVEY' | 'OPEN' | 'CLOSED';
+    created_at?: string;
 }
 
 export interface CriteriaRatings {
@@ -41,25 +70,63 @@ export interface CriteriaRatings {
     teaching_method: number;
     teaching_attitude: number;
     center_service: number;
-    [key: string]: number; // index signature for dynamic access
+    [key: string]: number | string | boolean | undefined; // index signature for dynamic ratings & student meta
 }
 
 export interface Review {
     id: string;
     classId: string;
-    ratings: CriteriaRatings;
+    class_id?: string;
+    ratings: CriteriaRatings | ReviewRatingsMap;
     comment: string;
     status: 'OPEN' | 'IN_PROGRESS' | 'RESOLVED';
     actionNote: string;
+    action_note?: string;
     createdAt: string;
+    created_at?: string;
     teacherNote?: string;
+    teacher_note?: string;
+    isEscalated?: boolean;
+    is_escalated?: boolean;
+    assetLocation?: string;
+    asset_location?: string;
+}
+
+export interface DbReviewRow {
+    id: string;
+    class_id?: string;
+    classId?: string;
+    ratings?: ReviewRatingsMap;
+    comment?: string;
+    status?: string;
+    action_note?: string;
+    actionNote?: string;
+    created_at?: string;
+    createdAt?: string;
+    teacher_note?: string;
+    teacherNote?: string;
+    is_escalated?: boolean;
     isEscalated?: boolean;
 }
 
 export interface CriteriaCategory {
-    id: keyof CriteriaRatings;
+    id: keyof CriteriaRatings | string;
     name: string;
-    desc: string;
+    desc?: string;
+    fullName?: string;
+    description?: string;
+    order_index?: number;
+    is_active?: boolean;
+}
+
+export interface AlertCommentItem {
+    id: string;
+    comment: string;
+    status: string;
+    teacherNote?: string;
+    isEscalated?: boolean;
+    createdAt?: string;
+    actionNote?: string;
 }
 
 export interface AlertItem {
@@ -80,15 +147,7 @@ export interface AlertItem {
     lowestScore?: number;
     lowRatingsCount?: number;
     count: number;
-    studentComments?: Array<{
-        id: string;
-        comment: string;
-        status: string;
-        teacherNote?: string;
-        isEscalated?: boolean;
-        createdAt?: string;
-        actionNote?: string;
-    }>;
+    studentComments?: AlertCommentItem[];
 }
 
 export interface RoomFacilitySummary {
@@ -107,11 +166,19 @@ export interface ClassMetric {
     classInfo: ClassInfo;
     courseName: string;
     teacherName: string;
+    teacherNames?: string;
     count: number;
-    criteriaSums: CriteriaRatings;
+    criteriaSums: Record<string, number>;
     criteriaAvgs: Record<string, string | number>;
     overallAvg: string | number;
-    badComments: Array<{ id: string; comment: string; status: string; teacherNote?: string; isEscalated?: boolean }>;
+    badComments: Array<{
+        id: string;
+        comment: string;
+        status: string;
+        teacherNote?: string;
+        isEscalated?: boolean;
+        assetLocation?: string;
+    }>;
 }
 
 export interface AppStats {

@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
 import { Icons } from '../ui/Icons';
 import { CreateClassModal } from '../modals/CreateClassModal';
 import { CreateTeacherModal } from '../modals/CreateTeacherModal';
@@ -7,34 +7,41 @@ import { ManageCoursesModal } from '../modals/ManageCoursesModal';
 import { StudentManagementModal } from '../modals/StudentManagementModal';
 import { LabSeatMapModal } from '../modals/LabSeatMapModal';
 import { AuditLogsModal } from '../modals/AuditLogsModal';
+import { QualityBarChart } from '../ui/QualityBarChart';
 import { classifyFeedback } from '../../lib/sentimentClassifier';
-import { Course, Teacher, ClassInfo, Review, AlertItem, RoomFacilitySummary } from '../../types';
+import { calculateReviewAvg, ReviewRatingsMap } from '../../lib/reviewMetrics';
+import {
+    AppStats,
+    AppUser,
+    ClassInfo,
+    Course,
+    CriteriaCategory,
+    Review,
+    RoomFacilitySummary,
+    Teacher
+} from '../../types';
 
 export interface AdminViewProps {
     classes: ClassInfo[];
     courses: Course[];
     teachers: Teacher[];
     reviews: Review[];
-    appUsers?: any[];
-    criteriaList: any[];
-    stats: {
-        totalSubmissions: number;
-        centerAvgSatisfaction: string | number;
-        alertList: AlertItem[];
+    appUsers?: AppUser[];
+    criteriaList: CriteriaCategory[];
+    stats: AppStats & {
         maintenanceCount?: number;
-        classMetrics: Record<string, any>;
         roomFacilitySummaries?: RoomFacilitySummary[];
     };
     warningThreshold: number;
     setWarningThreshold: (val: number) => void;
     onUpdateAction: (reviewId: string, status: string, note: string) => void;
-    onAddClass: (classData: any) => void;
-    onUpdateClass: (id: string, classData: any) => void;
+    onAddClass: (classData: ClassInfo) => void;
+    onUpdateClass: (id: string, classData: ClassInfo) => void;
     onToggleClassStatus: (id: string, currentStatus: string) => void;
     onDeleteClass: (id: string) => void;
     onRefreshData: () => void;
     onDeleteTeacher: (id: string) => void;
-    onUpdateTeacher: (id: string, data: any) => void;
+    onUpdateTeacher: (id: string, data: { code: string; name: string; email: string }) => void;
 }
 
 export const AdminView: React.FC<AdminViewProps> = ({ 
@@ -63,8 +70,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
     const [searchTerm, setSearchTerm] = useState('');
 
     // State chỉnh sửa lớp học và giảng viên
-    const [editingClass, setEditingClass] = useState<any>(null);
-    const [editingTeacher, setEditingTeacher] = useState<any>(null);
+    const [editingClass, setEditingClass] = useState<ClassInfo | null>(null);
+    const [editingTeacher, setEditingTeacher] = useState<Teacher | null>(null);
 
     // Nâng cấp bộ lọc chuyên sâu cho Bảng điều khiển & Đánh giá
     const [overviewClassFilter, setOverviewClassFilter] = useState<'ALL' | 'OPEN' | 'WARNING' | 'HIGH_PROGRESS'>('ALL');
@@ -77,12 +84,12 @@ export const AdminView: React.FC<AdminViewProps> = ({
     const [filterClassSearch, setFilterClassSearch] = useState('');
 
     // Modals
-    const [showActionModal, setShowActionModal] = useState<any>(null);
+    const [showActionModal, setShowActionModal] = useState<{ reviewId: string; status: string; actionNote: string } | null>(null);
     const [showCreateClassModal, setShowCreateClassModal] = useState(false);
     const [showCreateTeacherModal, setShowCreateTeacherModal] = useState(false);
-    const [configuringSurveyClass, setConfiguringSurveyClass] = useState<any>(null);
+    const [configuringSurveyClass, setConfiguringSurveyClass] = useState<ClassInfo | null>(null);
     const [showCoursesModal, setShowCoursesModal] = useState(false);
-    const [managingStudentsClass, setManagingStudentsClass] = useState<any>(null);
+    const [managingStudentsClass, setManagingStudentsClass] = useState<ClassInfo | null>(null);
     const [showStudentModal, setShowStudentModal] = useState<boolean>(false);
     const [showSeatMapModal, setShowSeatMapModal] = useState<boolean>(false);
     const [seatMapInitialTab, setSeatMapInitialTab] = useState<'SEAT_MAP' | 'ALERTS'>('SEAT_MAP');
@@ -91,7 +98,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
     // Get list of unique academic years from classes
     const academicYears = useMemo(() => {
         const years = new Set<string>();
-        classes.forEach((c: any) => {
+        classes.forEach((c) => {
             if (c.academicYear) years.add(c.academicYear);
         });
         if (years.size === 0) years.add('2026');
@@ -99,30 +106,25 @@ export const AdminView: React.FC<AdminViewProps> = ({
     }, [classes]);
 
     // Helper: get teacher names string
-    const getTeacherNames = (cls: any) => {
+    const getTeacherNames = useCallback((cls: ClassInfo) => {
         const assignedIds = cls.teacherIds || (cls.teacherId ? [cls.teacherId] : []);
-        const assignedTeachers = teachers.filter((t: any) => assignedIds.includes(t.id));
+        const assignedTeachers = teachers.filter((t) => assignedIds.includes(t.id));
         if (assignedTeachers.length > 0) {
-            return assignedTeachers.map((t: any) => t.name).join(', ');
+            return assignedTeachers.map((t) => t.name).join(', ');
         }
-        const single = teachers.find((t: any) => t.id === cls.teacherId);
+        const single = teachers.find((t) => t.id === cls.teacherId);
         return single ? single.name : 'Chưa phân công';
-    };
+    }, [teachers]);
 
     // Helper: Tính điểm đánh giá trung bình của từng bài review
-    const getReviewAvg = (ratings: any): number => {
-        const vals = Object.entries(ratings || {})
-            .filter(([k]) => !k.startsWith('group_') && k !== 'student_code' && k !== 'student_name' && k !== 'asset_location')
-            .map(([, v]) => typeof v === 'number' ? v : parseFloat(v as string))
-            .filter(v => !isNaN(v) && v > 0);
-        if (vals.length === 0) return 5.0;
-        return Number((vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1));
+    const getReviewAvg = (ratings?: ReviewRatingsMap | null): number => {
+        return calculateReviewAvg(ratings);
     };
 
     // Helper: Kiểm tra review có liên quan đến lỗi phòng máy / thiết bị
-    const isHardwareReview = (r: any): boolean => {
+    const isHardwareReview = (r: Review): boolean => {
         const text = (r.comment || '').toLowerCase();
-        const asset = (r.ratings?.asset_location || '').toLowerCase();
+        const asset = String(r.ratings?.asset_location || '').toLowerCase();
         return asset.length > 0 || 
                text.includes('chuột') || 
                text.includes('phím') || 
@@ -137,15 +139,21 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
     // Filtered Bad Reviews with multi-filters
     const filteredBadReviews = useMemo(() => {
-        return reviews.filter((r: any) => {
-            const cls = classes.find((c: any) => c.id === r.classId);
-            const course = courses.find((cr: any) => cr.id === cls?.courseId);
-            const rAvg = getReviewAvg(r.ratings);
+        return reviews.filter((r) => {
+            const cls = classes.find((c) => c.id === r.classId);
+            const course = courses.find((cr) => cr.id === cls?.courseId);
+            const rAvg = getReviewAvg(r.ratings as ReviewRatingsMap);
             const isHard = isHardwareReview(r);
 
             // 1. Phân loại Category
             if (reviewsCategoryFilter === 'HARDWARE' && !isHard) return false;
-            if (reviewsCategoryFilter === 'WARNING' && rAvg > 2.5 && !Object.values(r.ratings || {}).some((s: any) => s <= 2)) return false;
+            if (
+                reviewsCategoryFilter === 'WARNING' &&
+                rAvg > 2.5 &&
+                !Object.values(r.ratings || {}).some((s) => typeof s === 'number' && s >= 1 && s <= 2)
+            ) {
+                return false;
+            }
             if (reviewsCategoryFilter === 'ESCALATED' && !r.isEscalated) return false;
             if (reviewsCategoryFilter === 'IN_PROGRESS' && r.status !== 'IN_PROGRESS') return false;
             if (reviewsCategoryFilter === 'RESOLVED' && r.status !== 'RESOLVED') return false;
@@ -168,9 +176,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
             const activeKw = (searchTerm || filterClassSearch || '').trim().toLowerCase();
             if (activeKw) {
                 const teacherNames = cls ? getTeacherNames(cls).toLowerCase() : '';
-                const studentCode = (r.ratings?.student_code || r.ratings?.studentCode || r.ratings?.mssv || '').toLowerCase();
-                const studentName = (r.ratings?.student_name || r.ratings?.studentName || '').toLowerCase();
-                const assetLoc = (r.ratings?.asset_location || '').toLowerCase();
+                const studentCode = String(r.ratings?.student_code || r.ratings?.studentCode || r.ratings?.mssv || '').toLowerCase();
+                const studentName = String(r.ratings?.student_name || r.ratings?.studentName || '').toLowerCase();
+                const assetLoc = String(r.ratings?.asset_location || '').toLowerCase();
                 const room = (cls?.room || '').toLowerCase();
                 const classCode = (cls?.code || '').toLowerCase();
                 const courseName = (course?.name || '').toLowerCase();
@@ -195,15 +203,15 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
             return true;
         });
-    }, [reviews, classes, courses, teachers, reviewsCategoryFilter, reviewsStarFilter, filterStatus, filterCourseId, filterAcademicYear, searchTerm, filterClassSearch]);
+    }, [reviews, classes, courses, reviewsCategoryFilter, reviewsStarFilter, filterStatus, filterCourseId, filterAcademicYear, searchTerm, filterClassSearch, getTeacherNames]);
 
     const escalatedReviews = useMemo(() => {
-        return reviews.filter((r: any) => r.isEscalated && r.status !== 'RESOLVED');
+        return reviews.filter((r) => r.isEscalated && r.status !== 'RESOLVED');
     }, [reviews]);
 
     // Filtered Class Metrics for Overview tab
     const filteredClassMetrics = useMemo(() => {
-        return Object.values(stats.classMetrics).filter((cm: any) => {
+        return Object.values(stats.classMetrics).filter((cm) => {
             if (filterCourseId !== 'ALL' && cm.classInfo.courseId !== filterCourseId) return false;
             if (filterAcademicYear !== 'ALL' && (cm.classInfo.academicYear || '2026') !== filterAcademicYear) return false;
             if (filterClassSearch) {
@@ -218,9 +226,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
     // Thêm bộ lọc nhanh cho danh sách lớp trong Bảng điều khiển
     const displayClassMetrics = useMemo(() => {
-        return filteredClassMetrics.filter((cm: any) => {
+        return filteredClassMetrics.filter((cm) => {
             if (overviewClassFilter === 'OPEN') return cm.classInfo.status === 'OPEN' || cm.classInfo.status === 'OPEN_SURVEY';
-            if (overviewClassFilter === 'WARNING') return cm.overallAvg > 0 && cm.overallAvg < warningThreshold;
+            if (overviewClassFilter === 'WARNING') return Number(cm.overallAvg) > 0 && Number(cm.overallAvg) < warningThreshold;
             if (overviewClassFilter === 'HIGH_PROGRESS') {
                 const percent = (cm.classInfo.studentsCount || 30) > 0 ? (cm.count / (cm.classInfo.studentsCount || 30)) * 100 : 0;
                 return percent >= 70;
@@ -264,7 +272,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                             type="button"
                             onClick={() => setShowSeatMapModal(true)}
                             className="px-3.5 py-2 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-xl text-xs font-bold transition shadow-2xs flex items-center gap-1.5"
-                            title="Mở sơ đồ ma trận phòng máy và trạng thái thiết bị 32 máy"
+                            title="Mở sơ đồ ma trận phòng máy (32-36 máy/phòng) và cảnh báo thiết bị"
                         >
                             <Icons.Monitor className="w-4 h-4 text-amber-700" />
                             <span>Sơ đồ Ma trận Phòng máy</span>
@@ -294,7 +302,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                                     className="border border-slate-200 rounded-lg text-xs p-1.5 font-bold text-slate-800 bg-slate-50 focus:outline-none focus:ring-1 focus:ring-itc-500"
                                 >
                                     <option value="ALL">Tất cả môn học</option>
-                                    {courses.map((c: any) => (
+                                    {courses.map((c) => (
                                         <option key={c.id} value={c.id}>{c.name}</option>
                                     ))}
                                 </select>
@@ -433,8 +441,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
                                 </div>
 
                                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                                    {escalatedReviews.slice(0, 3).map((rev: any) => {
-                                        const cls = classes.find((c: any) => c.id === rev.classId);
+                                    {escalatedReviews.slice(0, 3).map((rev) => {
+                                        const cls = classes.find((c) => c.id === rev.classId);
                                         const formattedDate = rev.createdAt 
                                             ? new Date(rev.createdAt).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' })
                                             : 'Gần đây';
@@ -473,6 +481,15 @@ export const AdminView: React.FC<AdminViewProps> = ({
                             </div>
                         )}
 
+                        {/* BIỂU ĐỒ THỐNG KÊ CHẤT LƯỢNG THEO MÔN HỌC VÀ LỚP HỌC */}
+                        <QualityBarChart
+                            courses={courses}
+                            classMetrics={stats.classMetrics}
+                            warningThreshold={warningThreshold}
+                            onSelectCourse={(courseId) => setFilterCourseId(courseId)}
+                            onSelectClass={(classCode) => setFilterClassSearch(classCode)}
+                        />
+
                         {/* Detailed Class Performance List */}
                         <div className="mb-6 flex flex-col gap-5">
                             <div className="p-4 border border-slate-200 rounded-2xl bg-slate-50 flex flex-wrap justify-between items-center gap-3 shadow-xs">
@@ -506,7 +523,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                                         }`}
                                     >
                                         <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                                        Đang mở KS ({filteredClassMetrics.filter((m: any) => m.classInfo.status === 'OPEN' || m.classInfo.status === 'OPEN_SURVEY').length})
+                                        Đang mở KS ({filteredClassMetrics.filter((m) => m.classInfo.status === 'OPEN' || m.classInfo.status === 'OPEN_SURVEY').length})
                                     </button>
                                     <button
                                         type="button"
@@ -534,7 +551,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                             </div>
 
                             <div className="flex flex-col gap-6">
-                                {displayClassMetrics.map((cm: any) => {
+                                {displayClassMetrics.map((cm) => {
                                     const teacherNames = getTeacherNames(cm.classInfo);
                                     const academicYear = cm.classInfo.academicYear || '2026';
                                     const targetCapacity = cm.classInfo.studentsCount || 30;
@@ -641,7 +658,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
                                             {cm.count > 0 ? (
                                                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                                                    {criteriaList.map((crit: any) => (
+                                                    {criteriaList.map((crit) => (
                                                         <div key={crit.id} className="bg-slate-50 p-2.5 rounded-xl border border-slate-200/70">
                                                             <p className="text-[11px] font-medium text-slate-500">{crit.name}</p>
                                                             <p className="text-xs font-black text-slate-800 mt-0.5">{cm.criteriaAvgs[crit.id] || 0} / 5.0</p>
@@ -790,7 +807,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                                             className="border border-slate-200 rounded-lg text-xs p-1.5 font-bold bg-slate-50 focus:outline-none focus:ring-1 focus:ring-itc-600"
                                         >
                                             <option value="ALL">Tất cả môn học</option>
-                                            {courses.map((c: any) => (
+                                            {courses.map((c) => (
                                                 <option key={c.id} value={c.id}>{c.name}</option>
                                             ))}
                                         </select>
@@ -814,7 +831,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                                         <span className="text-xs font-bold text-slate-600">Thang điểm:</span>
                                         <select
                                             value={reviewsStarFilter}
-                                            onChange={e => setReviewsStarFilter(e.target.value as any)}
+                                            onChange={e => setReviewsStarFilter(e.target.value as 'ALL' | '1-2' | '3' | '4-5')}
                                             className="border border-slate-200 rounded-lg text-xs p-1.5 font-bold bg-slate-50 focus:outline-none focus:ring-1 focus:ring-itc-600"
                                         >
                                             <option value="ALL">Tất cả số sao</option>
@@ -913,13 +930,15 @@ export const AdminView: React.FC<AdminViewProps> = ({
                         {/* Danh sách thẻ Đánh giá & Phàn nàn */}
                         <div className="space-y-3">
                             {filteredBadReviews.length > 0 ? (
-                                filteredBadReviews.map((rev: any) => {
-                                    const cls = classes.find((c: any) => c.id === rev.classId);
+                                filteredBadReviews.map((rev) => {
+                                    const cls = classes.find((c) => c.id === rev.classId);
                                     const teacherNames = cls ? getTeacherNames(cls) : 'Chưa phân công';
                                     const academicYear = cls?.academicYear || '2026';
-                                    const rAvg = getReviewAvg(rev.ratings);
-                                    const assetLocation = rev.ratings?.asset_location || rev.ratings?.device_tag;
-                                    const studentCode = rev.ratings?.student_code;
+                                    const rAvg = getReviewAvg(rev.ratings as ReviewRatingsMap);
+                                    const rawAsset = rev.ratings?.asset_location ?? rev.ratings?.device_tag;
+                                    const assetLocation = rawAsset ? String(rawAsset) : undefined;
+                                    const rawStudentCode = rev.ratings?.student_code;
+                                    const studentCode = rawStudentCode ? String(rawStudentCode) : undefined;
 
                                     return (
                                         <div key={rev.id} className="soft-card p-5 rounded-3xl space-y-3.5 border border-slate-200 bg-white shadow-2xs hover:shadow-md transition">
@@ -1102,8 +1121,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-slate-100">
-                                    {classes.map((cls: any) => {
-                                        const crs = courses.find((c: any) => c.id === cls.courseId);
+                                    {classes.map((cls) => {
+                                        const crs = courses.find((c) => c.id === cls.courseId);
                                         const teacherNames = getTeacherNames(cls);
                                         const academicYear = cls.academicYear || '2026';
                                         const roomFormatted = cls.room 
@@ -1230,7 +1249,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-slate-100">
-                                    {teachers.map((t: any) => (
+                                    {teachers.map((t) => (
                                         <tr key={t.id} className="hover:bg-slate-50/60">
                                             <td className="p-3 font-bold text-itc-900">{t.name}</td>
                                             <td className="p-3 font-mono">{t.code}</td>
@@ -1273,7 +1292,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     teachers={teachers} 
                     classes={classes}
                     onClose={() => setShowCreateClassModal(false)}
-                    onSubmit={(newClass: any) => {
+                    onSubmit={(newClass) => {
                         onAddClass(newClass);
                         setShowCreateClassModal(false);
                     }}
@@ -1288,7 +1307,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     classes={classes}
                     editingClass={editingClass}
                     onClose={() => setEditingClass(null)}
-                    onSubmit={(updatedClass: any) => {
+                    onSubmit={(updatedClass) => {
                         if (onUpdateClass) onUpdateClass(editingClass.id, updatedClass);
                         setEditingClass(null);
                     }}
@@ -1300,14 +1319,14 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 <CreateTeacherModal 
                     editingTeacher={editingTeacher}
                     onClose={() => setEditingTeacher(null)}
-                    onUpdate={(id: string, updatedData: any) => {
+                    onUpdate={(id: string, updatedData) => {
                         if (onUpdateTeacher) onUpdateTeacher(id, updatedData);
                         setEditingTeacher(null);
                     }}
                 />
             )}
 
-            {/* CONFIGURE SURVEY QUESTIONS MODAL (REPLACING OLD QR MODAL) */}
+            {/* CONFIGURE SURVEY QUESTIONS MODAL */}
             {configuringSurveyClass && (
                 <ConfigureSurveyModal 
                     classItem={configuringSurveyClass}
@@ -1418,7 +1437,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     }}
                     onUpdateAction={handleLocalUpdateAction}
                     onViewClassReviews={(classId) => {
-                        const cls = classes.find((c: any) => c.id === classId);
+                        const cls = classes.find((c) => c.id === classId);
                         if (cls) {
                             setSearchTerm(cls.code);
                         }

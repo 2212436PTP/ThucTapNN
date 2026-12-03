@@ -1,37 +1,19 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
+import { verifyBearerRole, authErrorResponse } from '../../../../lib/apiAuth';
 
 export async function POST(request: Request) {
     try {
+        const auth = await verifyBearerRole(request, ['ADMIN']);
+        if (!auth.ok || !auth.supabaseAdmin) {
+            return authErrorResponse(auth);
+        }
+        const supabaseAdmin = auth.supabaseAdmin;
+
         const body = await request.json();
         const { email, password, code, name } = body;
 
         if (!email || !password || !code || !name) {
             return NextResponse.json({ error: 'Thiếu thông tin bắt buộc' }, { status: 400 });
-        }
-
-        const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-        const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-
-        if (!supabaseUrl || !supabaseServiceKey) {
-            return NextResponse.json({ error: 'Chưa cấu hình SUPABASE_SERVICE_ROLE_KEY trong file .env.local' }, { status: 500 });
-        }
-
-        const supabaseAdmin = createClient(supabaseUrl, supabaseServiceKey, {
-            auth: {
-                autoRefreshToken: false,
-                persistSession: false
-            }
-        });
-
-        // Kiểm tra phiên người dùng gọi API qua Bearer Token nếu có
-        const authHeader = request.headers.get('authorization');
-        if (authHeader && authHeader.startsWith('Bearer ')) {
-            const token = authHeader.replace('Bearer ', '');
-            const { data: userData, error: userError } = await supabaseAdmin.auth.getUser(token);
-            if (userError || !userData.user) {
-                return NextResponse.json({ error: 'Phiên xác thực không hợp lệ hoặc đã hết hạn' }, { status: 401 });
-            }
         }
 
         // 1. Create user in auth.users directly, completely bypassing email limits
@@ -62,9 +44,8 @@ export async function POST(request: Request) {
         }
 
         return NextResponse.json({ success: true, user: authData.user }, { status: 200 });
-    } catch (error: any) {
-        return NextResponse.json({ error: error.message || 'Lỗi server' }, { status: 500 });
+    } catch (error: unknown) {
+        const msg = error instanceof Error ? error.message : 'Lỗi server';
+        return NextResponse.json({ error: msg }, { status: 500 });
     }
 }
-
-

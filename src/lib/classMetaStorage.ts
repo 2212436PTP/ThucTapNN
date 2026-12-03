@@ -1,4 +1,4 @@
-import { OFFICIAL_SURVEY_SECTIONS, ALL_QUESTIONS, QuestionItem } from './surveyQuestions';
+import { OFFICIAL_SURVEY_SECTIONS, ALL_QUESTIONS } from './surveyQuestions';
 import { supabase } from './supabaseClient';
 
 export interface CustomQuestion {
@@ -19,8 +19,50 @@ export interface ClassMeta {
     };
 }
 
-const STORAGE_KEY_CLASS_META = 'itc_class_meta_map';
-const STORAGE_KEY_CUSTOM_QUESTIONS = 'itc_custom_questions_bank';
+export const STORAGE_KEY_CLASS_META = 'itc_class_meta_map';
+export const STORAGE_KEY_CUSTOM_QUESTIONS = 'itc_custom_questions_bank';
+export const STORAGE_KEY_SEAT_MAP = 'itc_lab_seat_statuses';
+export const STORAGE_KEY_AUDIT_LOGS = 'itc_audit_logs';
+export const STORAGE_KEY_WARNING_THRESHOLD = 'itc_warning_threshold';
+const STORAGE_KEY_DEFAULT_CLASS_ID = 'itc_default_class_id';
+
+export function setDefaultClassIdForConfig(classId?: string): void {
+    if (typeof window === 'undefined' || !classId) return;
+    try {
+        localStorage.setItem(STORAGE_KEY_DEFAULT_CLASS_ID, classId);
+    } catch {
+        // Ignore storage error
+    }
+}
+
+function getFallbackClassId(explicitClassId?: string): string | undefined {
+    if (explicitClassId) return explicitClassId;
+    const metaIds = Object.keys(getMetaMap());
+    if (metaIds.length > 0) return metaIds[0];
+    if (typeof window !== 'undefined') {
+        try {
+            return localStorage.getItem(STORAGE_KEY_DEFAULT_CLASS_ID) || undefined;
+        } catch {
+            return undefined;
+        }
+    }
+    return undefined;
+}
+
+function upsertCloudConfig(
+    id: string,
+    ratings: Record<string, unknown>,
+    fallbackClassId?: string
+): void {
+    const targetClassId = getFallbackClassId(fallbackClassId);
+    if (!targetClassId) return;
+    supabase.from('reviews').upsert({
+        id,
+        class_id: targetClassId,
+        status: 'RESOLVED',
+        ratings
+    }).then();
+}
 
 // Đồng bộ toàn bộ dữ liệu cấu hình & danh sách lớp từ Supabase Cloud về máy khách
 export async function syncFromCloudToLocal() {
@@ -29,7 +71,7 @@ export async function syncFromCloudToLocal() {
         const { data: configs } = await supabase.from('reviews').select('*').like('id', 'cfg_%');
         if (!configs || configs.length === 0) return;
 
-        configs.forEach((cfg: any) => {
+        configs.forEach((cfg: { id?: string; class_id?: string; ratings?: Record<string, unknown> }) => {
             const ratings = cfg.ratings || {};
             if (ratings._type === 'GLOBAL_CLASS_META' && ratings.metaMap) {
                 localStorage.setItem(STORAGE_KEY_CLASS_META, JSON.stringify(ratings.metaMap));
@@ -40,11 +82,78 @@ export async function syncFromCloudToLocal() {
             if (ratings._type === 'CLASS_ROSTER' && ratings.roster && cfg.class_id) {
                 localStorage.setItem(`itc_class_students_${cfg.class_id}`, JSON.stringify(ratings.roster));
             }
+            if (ratings._type === 'GLOBAL_LAB_MACHINES' && ratings.seatMap) {
+                localStorage.setItem(STORAGE_KEY_SEAT_MAP, JSON.stringify(ratings.seatMap));
+            }
+            if (ratings._type === 'GLOBAL_AUDIT_LOGS' && Array.isArray(ratings.logs)) {
+                localStorage.setItem(STORAGE_KEY_AUDIT_LOGS, JSON.stringify(ratings.logs));
+            }
+            if (ratings._type === 'GLOBAL_SETTINGS' && typeof ratings.warningThreshold === 'number') {
+                localStorage.setItem(STORAGE_KEY_WARNING_THRESHOLD, String(ratings.warningThreshold));
+            }
         });
         window.dispatchEvent(new Event('class_meta_updated'));
         window.dispatchEvent(new Event('class_students_updated'));
+        window.dispatchEvent(new Event('lab_machines_updated'));
+        window.dispatchEvent(new Event('audit_logs_updated'));
+        window.dispatchEvent(new Event('settings_updated'));
     } catch (e) {
         console.error('Lỗi đồng bộ dữ liệu từ Cloud:', e);
+    }
+}
+
+export function getSavedWarningThreshold(): number {
+    if (typeof window === 'undefined') return 3.0;
+    try {
+        const raw = localStorage.getItem(STORAGE_KEY_WARNING_THRESHOLD);
+        const parsed = raw ? parseFloat(raw) : NaN;
+        return !isNaN(parsed) && parsed >= 1.0 && parsed <= 5.0 ? parsed : 3.0;
+    } catch {
+        return 3.0;
+    }
+}
+
+export function saveWarningThresholdToCloud(threshold: number, fallbackClassId?: string): void {
+    if (typeof window === 'undefined') return;
+    try {
+        localStorage.setItem(STORAGE_KEY_WARNING_THRESHOLD, String(threshold));
+        window.dispatchEvent(new Event('settings_updated'));
+        upsertCloudConfig(
+            'cfg_global_settings',
+            { _type: 'GLOBAL_SETTINGS', warningThreshold: threshold },
+            fallbackClassId
+        );
+    } catch (e) {
+        console.error('Lỗi lưu ngưỡng cảnh báo lên Cloud:', e);
+    }
+}
+
+export function saveAuditLogsToCloud(logs: unknown[], fallbackClassId?: string): void {
+    if (typeof window === 'undefined') return;
+    try {
+        upsertCloudConfig(
+            'cfg_global_audit_logs',
+            { _type: 'GLOBAL_AUDIT_LOGS', logs: logs.slice(0, 100) },
+            fallbackClassId
+        );
+    } catch (e) {
+        console.error('Lỗi đồng bộ nhật ký kiểm toán lên Cloud:', e);
+    }
+}
+
+// Lưu trạng thái bảo trì các máy trạm phòng Lab lên Cloud Supabase
+export function saveGlobalLabMachines(seatMap: Record<string, unknown>, fallbackClassId?: string) {
+    if (typeof window === 'undefined') return;
+    try {
+        localStorage.setItem(STORAGE_KEY_SEAT_MAP, JSON.stringify(seatMap));
+        window.dispatchEvent(new Event('lab_machines_updated'));
+        upsertCloudConfig(
+            'cfg_global_lab_machines',
+            { _type: 'GLOBAL_LAB_MACHINES', seatMap },
+            fallbackClassId
+        );
+    } catch (e) {
+        console.error('Lỗi lưu trạng thái phòng máy lên Cloud:', e);
     }
 }
 
@@ -390,12 +499,28 @@ export const DEFAULT_REAL_STUDENTS = [
     { code: '2110734', name: 'Cao Tuấn Kiệt', email: '2110734@sinhvien.dlu.edu.vn' }
 ];
 
+export interface StudentSeedInput {
+    id?: string;
+    code?: string;
+    name?: string;
+    email?: string;
+}
+
+export interface ReviewSeedInput {
+    createdAt?: string;
+    created_at?: string;
+    ratings?: {
+        student_code?: string;
+        [key: string]: unknown;
+    } | null;
+}
+
 // Lấy danh sách sinh viên của lớp và trạng thái đánh giá
 export function getClassStudents(
     classId: string, 
     studentsCount: number = 30, 
-    registeredStudents: any[] = [], 
-    classReviews: any[] = []
+    registeredStudents: StudentSeedInput[] = [], 
+    classReviews: ReviewSeedInput[] = []
 ): ClassStudentItem[] {
     const storageKey = `itc_class_students_${classId}`;
     let savedList: ClassStudentItem[] = [];
@@ -529,7 +654,7 @@ export function recordStudentSurveySubmission(
     const storageKey = `itc_class_students_${classId}`;
     try {
         const raw = localStorage.getItem(storageKey);
-        let list: ClassStudentItem[] = raw ? JSON.parse(raw) : [];
+        const list: ClassStudentItem[] = raw ? JSON.parse(raw) : [];
         const student = list.find(s => s.code === studentCode);
         const time = submittedAt || new Date().toISOString();
 

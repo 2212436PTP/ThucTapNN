@@ -2,11 +2,11 @@
 
 import React, { useState, useMemo } from 'react';
 import { Icons } from './Icons';
-import { Course } from '../../types';
+import { ClassMetric, Course } from '../../types';
 
 interface QualityBarChartProps {
     courses: Course[];
-    classMetrics: Record<string, any>;
+    classMetrics: Record<string, ClassMetric>;
     warningThreshold: number;
     onSelectClass?: (classCode: string) => void;
     onSelectCourse?: (courseId: string) => void;
@@ -26,14 +26,14 @@ export const QualityBarChart: React.FC<QualityBarChartProps> = ({
     // Dữ liệu theo Môn học (Courses)
     const courseStats = useMemo(() => {
         return courses.map(course => {
-            const relatedMetrics = Object.values(classMetrics).filter((cm: any) => 
+            const relatedMetrics = Object.values(classMetrics).filter((cm) => 
                 cm.classInfo?.courseId === course.id || cm.classInfo?.course_id === course.id
             );
 
-            const totalReviews = relatedMetrics.reduce((sum: number, cm: any) => sum + (Number(cm.count) || 0), 0);
+            const totalReviews = relatedMetrics.reduce((sum: number, cm) => sum + (Number(cm.count) || 0), 0);
             
             const validOverallScores = relatedMetrics
-                .map((cm: any) => parseFloat(String(cm.overallAvg || 0)))
+                .map((cm) => parseFloat(String(cm.overallAvg || 0)))
                 .filter(v => !isNaN(v) && v > 0);
             
             const avgOverall = validOverallScores.length > 0
@@ -41,7 +41,7 @@ export const QualityBarChart: React.FC<QualityBarChartProps> = ({
                 : 0;
 
             const validFacilityScores = relatedMetrics
-                .map((cm: any) => {
+                .map((cm) => {
                     const fac = cm.criteriaAvgs?.facility ?? cm.criteriaAvgs?.group_3 ?? 0;
                     return parseFloat(String(fac || 0));
                 })
@@ -66,7 +66,7 @@ export const QualityBarChart: React.FC<QualityBarChartProps> = ({
 
     // Dữ liệu theo Lớp học (Classes)
     const classStats = useMemo(() => {
-        return Object.values(classMetrics).map((cm: any) => {
+        return Object.values(classMetrics).map((cm) => {
             const avgOverall = parseFloat(String(cm.overallAvg || 0)) || 0;
             const rawFacility = cm.criteriaAvgs?.facility ?? cm.criteriaAvgs?.group_3 ?? 0;
             const avgFacility = Number((parseFloat(String(rawFacility || 0)) || 0).toFixed(1));
@@ -161,7 +161,7 @@ export const QualityBarChart: React.FC<QualityBarChartProps> = ({
                     {/* Tiêu chí điểm: Điểm chung / Cơ sở vật chất */}
                     <select
                         value={scoreType}
-                        onChange={(e) => setScoreType(e.target.value as any)}
+                        onChange={(e) => setScoreType(e.target.value as 'OVERALL' | 'FACILITY')}
                         className="bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs font-bold text-slate-700 outline-none focus:border-itc-500"
                     >
                         <option value="OVERALL">Điểm Hài Lòng Chung (5 Nhóm)</option>

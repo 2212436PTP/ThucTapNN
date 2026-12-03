@@ -52,12 +52,22 @@ const TEACHING_KEYWORDS = [
     'nội dung', 'truyền đạt', 'dễ tiếp thu', 'mơ hồ', 'bài giảng', 'học phần', 'tài liệu'
 ];
 
+function classifyByCriteriaId(criteriaId?: string): ClassificationResult {
+    if (criteriaId) {
+        const lower = criteriaId.toLowerCase();
+        if (lower.includes('fac') || lower.includes('room') || lower.includes('env') || lower.includes('equip')) {
+            return { category: 'FACILITIES', ...FEEDBACK_CATEGORIES.FACILITIES };
+        }
+        if (lower.includes('att') || lower.includes('interact') || lower.includes('support')) {
+            return { category: 'TEACHER_ATTITUDE', ...FEEDBACK_CATEGORIES.TEACHER_ATTITUDE };
+        }
+    }
+    return { category: 'TEACHING_METHOD', ...FEEDBACK_CATEGORIES.TEACHING_METHOD };
+}
+
 export function classifyFeedback(comment: string, criteriaId?: string): ClassificationResult {
-    if (!comment || typeof comment !== 'string') {
-        return {
-            category: 'TEACHING_METHOD',
-            ...FEEDBACK_CATEGORIES.TEACHING_METHOD
-        };
+    if (!comment || typeof comment !== 'string' || !comment.trim()) {
+        return classifyByCriteriaId(criteriaId);
     }
 
     const lower = comment.toLowerCase();
@@ -93,15 +103,6 @@ export function classifyFeedback(comment: string, criteriaId?: string): Classifi
     }
 
     // Fallback theo criteriaId nếu có
-    if (criteriaId) {
-        if (criteriaId.includes('fac') || criteriaId.includes('room') || criteriaId.includes('env') || criteriaId.includes('equip')) {
-            return { category: 'FACILITIES', ...FEEDBACK_CATEGORIES.FACILITIES };
-        }
-        if (criteriaId.includes('att') || criteriaId.includes('interact') || criteriaId.includes('support')) {
-            return { category: 'TEACHER_ATTITUDE', ...FEEDBACK_CATEGORIES.TEACHER_ATTITUDE };
-        }
-    }
-
-    return { category: 'TEACHING_METHOD', ...FEEDBACK_CATEGORIES.TEACHING_METHOD };
+    return classifyByCriteriaId(criteriaId);
 }
 

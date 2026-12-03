@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import Image from 'next/image';
 import { supabase } from '../../lib/supabaseClient';
 import { Icons } from '../ui/Icons';
 
@@ -12,7 +13,7 @@ export const LoginView = ({ onLoginSuccess }: { onLoginSuccess: () => void }) =>
         setError('');
         if (role === 'ADMIN') {
             setAccountInput('admin@itc.edu.vn');
-            setPassword('123456');
+            setPassword('admin123');
         } else if (role === 'TEACHER') {
             setAccountInput('thanhtung@dlu.edu.vn');
             setPassword('123456');
@@ -76,7 +77,7 @@ export const LoginView = ({ onLoginSuccess }: { onLoginSuccess: () => void }) =>
             <div className="w-full max-w-md bg-white rounded-3xl shadow-xl border border-slate-100 overflow-hidden">
                 <div className="bg-itc-900 p-8 text-center">
                     <div className="w-16 h-16 bg-white rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-inner">
-                        <img src="/logoitc.jpg" alt="ITC Logo" className="h-10 object-contain" />
+                        <Image src="/logoitc.jpg" alt="ITC Logo" width={40} height={40} unoptimized className="h-10 w-auto object-contain" />
                     </div>
                     <h2 className="text-2xl font-extrabold text-white">ITC Quality</h2>
                     <p className="text-itc-200 text-sm mt-1">Hệ thống Đánh giá Chất lượng Giảng dạy</p>

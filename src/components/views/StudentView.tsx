@@ -4,14 +4,15 @@ import React, { useState, useMemo } from 'react';
 import Link from 'next/link';
 import { Icons } from '../ui/Icons';
 import { getClassStudents } from '../../lib/classMetaStorage';
+import { AppUser, ClassInfo, Course, Review, Teacher } from '../../types';
 
 interface StudentViewProps {
-    currentUser: any;
-    classes: any[];
-    courses: any[];
-    teachers: any[];
-    reviews: any[];
-    appUsers: any[];
+    currentUser: AppUser | null;
+    classes: ClassInfo[];
+    courses: Course[];
+    teachers: Teacher[];
+    reviews: Review[];
+    appUsers: AppUser[];
 }
 
 export const StudentView: React.FC<StudentViewProps> = ({
@@ -35,9 +36,9 @@ export const StudentView: React.FC<StudentViewProps> = ({
         return classes.map(c => {
             const course = courses.find(cr => cr.id === c.courseId || cr.id === c.course_id);
             const assignedIds = c.teacherIds && c.teacherIds.length > 0 ? c.teacherIds : (c.teacherId ? [c.teacherId] : []);
-            const assignedTeachers = teachers.filter((t: any) => assignedIds.includes(t.id));
+            const assignedTeachers = teachers.filter((t) => assignedIds.includes(t.id));
             const teacherNames = assignedTeachers.length > 0 
-                ? assignedTeachers.map((t: any) => t.name).join(', ') 
+                ? assignedTeachers.map((t) => t.name).join(', ') 
                 : 'Giảng viên ITC';
 
             // Lấy danh sách sinh viên lớp để kiểm tra sinh viên có trong lớp không và đã nộp chưa
@@ -52,7 +53,7 @@ export const StudentView: React.FC<StudentViewProps> = ({
             );
 
             // Kiểm tra thêm trực tiếp từ reviews của lớp
-            const hasInReviewsDirectly = classRev.some(r => r.ratings?.student_code?.toLowerCase() === myCode);
+            const hasInReviewsDirectly = classRev.some(r => String(r.ratings?.student_code || '').toLowerCase() === myCode);
             const isEnrolled = Boolean(myRecord);
             const hasSubmitted = Boolean(myRecord?.hasSubmitted) || hasInReviewsDirectly;
             const submittedAt = myRecord?.submittedAt;
@@ -305,7 +306,7 @@ export const StudentView: React.FC<StudentViewProps> = ({
                                                         Vui lòng thực hiện đánh giá chất lượng khóa học và cơ sở vật chất phòng máy.
                                                     </p>
                                                     <Link
-                                                        href={`/survey?classId=${cls.id}&studentCode=${currentUser.code}&studentName=${encodeURIComponent(currentUser.name || '')}`}
+                                                        href={`/survey?classId=${cls.id}&studentCode=${currentUser?.code || ''}&studentName=${encodeURIComponent(currentUser?.name || '')}`}
                                                         target="_blank"
                                                         className="inline-flex items-center justify-center gap-2 w-full lg:w-auto px-5 py-2.5 bg-itc-800 hover:bg-itc-900 text-white font-bold text-xs rounded-xl shadow-xs transition-colors"
                                                     >
@@ -323,7 +324,7 @@ export const StudentView: React.FC<StudentViewProps> = ({
                                                         {cls.score ? ` • Điểm TB: ${cls.score} / 5.0` : ''}
                                                     </p>
                                                     <span className="inline-flex items-center gap-1 text-[11px] text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-lg border border-emerald-200 font-medium">
-                                                        <Icons.Check className="w-3 h-3 text-emerald-600" /> Đã xác thực MSSV {currentUser.code}
+                                                        <Icons.Check className="w-3 h-3 text-emerald-600" /> Đã xác thực MSSV {currentUser?.code}
                                                     </span>
                                                 </div>
                                             ) : (

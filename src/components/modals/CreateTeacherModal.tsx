@@ -2,8 +2,18 @@
 
 import React, { useState } from 'react';
 import { Icons } from '../ui/Icons';
+import { getAuthHeaders } from '../../lib/supabaseClient';
+import { parseCsvText } from '../../lib/csvUtils';
+import { AppUser, Teacher } from '../../types';
 
-export const CreateTeacherModal = ({ onClose, onSubmit, onUpdate, editingTeacher }: any) => {
+interface CreateTeacherModalProps {
+    onClose: () => void;
+    onSubmit?: (teacher?: AppUser) => void;
+    onUpdate?: (teacherId: string, updatedData: { code: string; name: string; email: string }) => Promise<void> | void;
+    editingTeacher?: Teacher | null;
+}
+
+export const CreateTeacherModal = ({ onClose, onSubmit, onUpdate, editingTeacher }: CreateTeacherModalProps) => {
     const [mode, setMode] = useState<'MANUAL' | 'CSV'>('MANUAL');
     
     // Nhập tay state
@@ -19,6 +29,7 @@ export const CreateTeacherModal = ({ onClose, onSubmit, onUpdate, editingTeacher
     const [csvTeachers, setCsvTeachers] = useState<Array<{ code: string; name: string; email: string; password?: string }>>([]);
     const [csvFileName, setCsvFileName] = useState('');
     const [importProgress, setImportProgress] = useState<{ total: number; success: number; current: string } | null>(null);
+    const [importErrors, setImportErrors] = useState<Array<{ code: string; name: string; email: string; reason: string }>>([]);
 
     // 1. Xử lý tạo thủ công hoặc cập nhật giảng viên
     const handleSubmitManual = async (e: React.FormEvent) => {
@@ -41,9 +52,10 @@ export const CreateTeacherModal = ({ onClose, onSubmit, onUpdate, editingTeacher
                     onClose();
                 }, 800);
             } else {
+                const headers = await getAuthHeaders({ 'Content-Type': 'application/json' });
                 const res = await fetch('/api/auth/create-teacher', {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers,
                     body: JSON.stringify({ email: email.trim(), password: password.trim(), code: code.trim(), name: name.trim() })
                 });
                 const data = await res.json();
@@ -56,8 +68,8 @@ export const CreateTeacherModal = ({ onClose, onSubmit, onUpdate, editingTeacher
                     onClose();
                 }, 800);
             }
-        } catch (err: any) {
-            setError(err.message);
+        } catch (err: unknown) {
+            setError(err instanceof Error ? err.message : 'Lỗi không xác định');
         } finally {
             setIsLoading(false);
         }
@@ -70,33 +82,56 @@ export const CreateTeacherModal = ({ onClose, onSubmit, onUpdate, editingTeacher
 
         setCsvFileName(file.name);
         setError('');
+        setSuccessMessage('');
+        setImportErrors([]);
 
         const reader = new FileReader();
         reader.onload = (event) => {
             const text = event.target?.result as string;
             if (!text) return;
 
-            const lines = text.split(/\r\n|\n/).map(l => l.trim()).filter(Boolean);
-            if (lines.length < 2) {
-                setError('File CSV phải chứa tiêu đề và ít nhất 1 dòng dữ liệu!');
+            const rows = parseCsvText(text);
+            if (rows.length < 2) {
+                setError('File CSV phải chứa dòng tiêu đề và ít nhất 1 dòng dữ liệu!');
+                setCsvTeachers([]);
                 return;
             }
 
             const parsed: Array<{ code: string; name: string; email: string; password?: string }> = [];
+            const rowWarnings: Array<{ code: string; name: string; email: string; reason: string }> = [];
+
             // Bỏ qua dòng tiêu đề
-            for (let i = 1; i < lines.length; i++) {
-                const parts = lines[i].split(',').map(p => p.trim().replace(/^"|"$/g, ''));
-                if (parts.length >= 3) {
-                    parsed.push({
-                        code: parts[0] || `GV_${Date.now() % 1000}`,
-                        name: parts[1],
-                        email: parts[2],
-                        password: parts[3] || '123456'
+            for (let i = 1; i < rows.length; i++) {
+                const parts = rows[i];
+                const rawCode = parts[0] || '';
+                const rawName = parts[1] || '';
+                const rawEmail = parts[2] || '';
+                const rawPassword = parts[3] || '';
+
+                if (parts.length < 3 || !rawName || !rawEmail) {
+                    rowWarnings.push({
+                        code: rawCode || `Dòng ${i + 1}`,
+                        name: rawName || '(Thiếu tên)',
+                        email: rawEmail || '(Thiếu email)',
+                        reason: 'Thiếu cột bắt buộc (Mã GV, Họ tên, Email)'
                     });
+                    continue;
                 }
+
+                parsed.push({
+                    code: rawCode || `GV_${Date.now() % 1000}_${i}`,
+                    name: rawName,
+                    email: rawEmail,
+                    password: rawPassword || '123456'
+                });
+            }
+
+            if (rowWarnings.length > 0) {
+                setImportErrors(rowWarnings);
             }
 
             if (parsed.length === 0) {
+                setCsvTeachers([]);
                 setError('Không tìm thấy dòng dữ liệu giảng viên hợp lệ trong file CSV!');
             } else {
                 setCsvTeachers(parsed);
@@ -110,16 +145,20 @@ export const CreateTeacherModal = ({ onClose, onSubmit, onUpdate, editingTeacher
         if (csvTeachers.length === 0) return;
         setIsLoading(true);
         setError('');
+        setSuccessMessage('');
+        setImportErrors([]);
         let successCount = 0;
+        const failedRows: Array<{ code: string; name: string; email: string; reason: string }> = [];
 
         for (let i = 0; i < csvTeachers.length; i++) {
             const t = csvTeachers[i];
             setImportProgress({ total: csvTeachers.length, success: successCount, current: t.name });
 
             try {
+                const headers = await getAuthHeaders({ 'Content-Type': 'application/json' });
                 const res = await fetch('/api/auth/create-teacher', {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers,
                     body: JSON.stringify({
                         email: t.email,
                         password: t.password || '123456',
@@ -127,19 +166,42 @@ export const CreateTeacherModal = ({ onClose, onSubmit, onUpdate, editingTeacher
                         name: t.name
                     })
                 });
+                const payload = await res.json().catch(() => null);
                 if (res.ok) {
                     successCount++;
+                } else {
+                    failedRows.push({
+                        code: t.code,
+                        name: t.name,
+                        email: t.email,
+                        reason: payload?.error || `HTTP ${res.status}`
+                    });
                 }
-            } catch (e) {
-                console.error('Lỗi thêm GV từ CSV:', t.name, e);
+            } catch (e: unknown) {
+                const msg = e instanceof Error ? e.message : 'Lỗi kết nối máy chủ';
+                failedRows.push({
+                    code: t.code,
+                    name: t.name,
+                    email: t.email,
+                    reason: msg
+                });
             }
         }
 
         setIsLoading(false);
         setImportProgress(null);
-        setSuccessMessage(`Đã nhập thành công ${successCount}/${csvTeachers.length} giảng viên từ file CSV.`);
-        
-        if (onSubmit) onSubmit();
+
+        if (successCount > 0) {
+            setSuccessMessage(`Đã nhập thành công ${successCount}/${csvTeachers.length} giảng viên từ file CSV.`);
+            if (onSubmit) onSubmit();
+        }
+
+        if (failedRows.length > 0) {
+            setImportErrors(failedRows);
+            setError(`Có ${failedRows.length} dòng nhập thất bại. Vui lòng kiểm tra chi tiết bên dưới!`);
+            return;
+        }
+
         setTimeout(() => {
             onClose();
         }, 1200);
@@ -354,6 +416,23 @@ export const CreateTeacherModal = ({ onClose, onSubmit, onUpdate, editingTeacher
                                             className="bg-indigo-600 h-2 rounded-full transition-all duration-200"
                                             style={{ width: `${(importProgress.success / importProgress.total) * 100}%` }}
                                         />
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* Detailed row errors if any */}
+                            {importErrors.length > 0 && (
+                                <div className="border border-rose-200 bg-rose-50/70 rounded-2xl overflow-hidden">
+                                    <div className="bg-rose-100 px-3 py-1.5 text-[11px] font-bold text-rose-800">
+                                        Chi tiết {importErrors.length} dòng lỗi / bị bỏ qua:
+                                    </div>
+                                    <div className="max-h-32 overflow-y-auto divide-y divide-rose-100 text-[11px]">
+                                        {importErrors.map((errRow, idx) => (
+                                            <div key={idx} className="p-2 text-rose-800">
+                                                <b>{errRow.code}</b> ({errRow.name} - {errRow.email}):{' '}
+                                                <span className="font-semibold">{errRow.reason}</span>
+                                            </div>
+                                        ))}
                                     </div>
                                 </div>
                             )}

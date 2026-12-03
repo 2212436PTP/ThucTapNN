@@ -2,7 +2,12 @@
 import { Icons } from '../ui/Icons';
 import { supabase } from '../../lib/supabaseClient';
 
-export const ChangePasswordModal = ({ onClose, onSuccess }: any) => {
+interface ChangePasswordModalProps {
+    onClose: () => void;
+    onSuccess: () => void;
+}
+
+export const ChangePasswordModal = ({ onClose, onSuccess }: ChangePasswordModalProps) => {
     const [password, setPassword] = useState('');
     const [confirmPassword, setConfirmPassword] = useState('');
     const [isLoading, setIsLoading] = useState(false);

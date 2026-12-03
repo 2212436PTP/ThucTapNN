@@ -2,20 +2,35 @@ import React, { useState, useMemo } from 'react';
 import { Icons } from '../ui/Icons';
 import { ConfigureSurveyModal } from '../modals/ConfigureSurveyModal';
 import { classifyFeedback, FeedbackCategory, FEEDBACK_CATEGORIES } from '../../lib/sentimentClassifier';
+import { AppStats, ClassInfo, Course, CriteriaCategory, Review, Role, Teacher } from '../../types';
 
-export const TeacherView = ({ 
+interface TeacherViewProps {
+    currentUserRole?: Role;
+    teachers: Teacher[];
+    selectedTeacherId: string;
+    setSelectedTeacherId: (id: string) => void;
+    classes: ClassInfo[];
+    courses?: Course[];
+    reviews?: Review[];
+    criteriaList: CriteriaCategory[];
+    stats: AppStats;
+    onUpdateTeacherNote: (reviewId: string, note: string) => void;
+    onEscalateReview: (reviewId: string) => void;
+}
+
+export const TeacherView: React.FC<TeacherViewProps> = ({ 
     currentUserRole, 
     teachers, 
     selectedTeacherId, 
     setSelectedTeacherId, 
     classes, 
-    reviews, 
+    courses = [],
     criteriaList, 
     stats, 
     onUpdateTeacherNote, 
     onEscalateReview 
-}: any) => {
-    const [configuringSurveyClass, setConfiguringSurveyClass] = useState<any>(null);
+}) => {
+    const [configuringSurveyClass, setConfiguringSurveyClass] = useState<ClassInfo | null>(null);
 
     // Filters for teacher view
     const [filterCourseId, setFilterCourseId] = useState('ALL');
@@ -27,12 +42,12 @@ export const TeacherView = ({
         const benchmarks: Record<string, number> = {};
         const courseGroups: Record<string, number[]> = {};
 
-        classes.forEach((c: any) => {
+        classes.forEach((c) => {
             const cm = stats?.classMetrics?.[c.id];
-            if (cm && cm.count > 0 && parseFloat(cm.overallAvg) > 0) {
+            if (cm && cm.count > 0 && parseFloat(String(cm.overallAvg)) > 0) {
                 const cId = c.courseId || c.course_id || 'general';
                 if (!courseGroups[cId]) courseGroups[cId] = [];
-                courseGroups[cId].push(parseFloat(cm.overallAvg));
+                courseGroups[cId].push(parseFloat(String(cm.overallAvg)));
             }
         });
 
@@ -46,7 +61,7 @@ export const TeacherView = ({
 
     // Filter classes where this teacher is assigned (supports multi-teacher assignment)
     const teacherClasses = useMemo(() => {
-        return classes.filter((c: any) => {
+        return classes.filter((c) => {
             const assignedIds = c.teacherIds && c.teacherIds.length > 0 ? c.teacherIds : [c.teacherId];
             const isAssigned = assignedIds.includes(selectedTeacherId);
             if (!isAssigned) return false;
@@ -61,7 +76,7 @@ export const TeacherView = ({
     // Unique academic years
     const academicYears = useMemo(() => {
         const years = new Set<string>();
-        classes.forEach((c: any) => {
+        classes.forEach((c) => {
             if (c.academicYear) years.add(c.academicYear);
         });
         if (years.size === 0) years.add('2026');
@@ -70,19 +85,19 @@ export const TeacherView = ({
 
     // Unique courses taught by this teacher
     const teacherCourses = useMemo(() => {
-        const cIds = new Set(classes.filter((c: any) => {
+        const cIds = new Set(classes.filter((c) => {
             const assignedIds = c.teacherIds && c.teacherIds.length > 0 ? c.teacherIds : [c.teacherId];
             return assignedIds.includes(selectedTeacherId);
-        }).map((c: any) => c.courseId));
+        }).map((c) => c.courseId));
         return Array.from(cIds);
     }, [classes, selectedTeacherId]);
 
     // Helper: format all teacher names
-    const getTeacherNames = (cls: any) => {
+    const getTeacherNames = (cls: ClassInfo) => {
         const assignedIds = cls.teacherIds || (cls.teacherId ? [cls.teacherId] : []);
-        const assignedTeachers = teachers.filter((t: any) => assignedIds.includes(t.id));
+        const assignedTeachers = teachers.filter((t) => assignedIds.includes(t.id));
         if (assignedTeachers.length > 0) {
-            return assignedTeachers.map((t: any) => t.name).join(', ');
+            return assignedTeachers.map((t) => t.name).join(', ');
         }
         return 'Chưa phân công';
     };
@@ -106,14 +121,14 @@ export const TeacherView = ({
                                     onChange={(e) => setSelectedTeacherId(e.target.value)}
                                     className="border border-slate-200 rounded-xl text-xs p-2 font-bold text-itc-900 bg-slate-50 focus:outline-none"
                                 >
-                                    {teachers.map((t: any) => (
+                                    {teachers.map((t) => (
                                         <option key={t.id} value={t.id}>{t.name} ({t.code})</option>
                                     ))}
                                 </select>
                             </>
                         ) : (
                             <span className="bg-itc-100 text-itc-800 px-4 py-2 rounded-xl text-sm font-black shadow-2xs border border-itc-200">
-                                {teachers.find((t: any) => t.id === selectedTeacherId)?.name || 'Chưa xác định'}
+                                {teachers.find((t) => t.id === selectedTeacherId)?.name || 'Chưa xác định'}
                             </span>
                         )}
                     </div>
@@ -122,6 +137,24 @@ export const TeacherView = ({
                 {/* Filter Bar for Teacher */}
                 <div className="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-2xs flex flex-wrap items-center justify-between gap-3">
                     <div className="flex flex-wrap items-center gap-3">
+                        <div className="flex items-center gap-1.5">
+                            <span className="text-xs font-bold text-slate-600">Môn học:</span>
+                            <select 
+                                value={filterCourseId}
+                                onChange={(e) => setFilterCourseId(e.target.value)}
+                                className="border border-slate-200 rounded-lg text-xs p-1.5 font-bold text-slate-800 bg-slate-50 focus:outline-none"
+                            >
+                                <option value="ALL">Tất cả môn học</option>
+                                {teacherCourses.map((cId) => {
+                                    const foundCourse = courses.find((cr) => cr.id === cId);
+                                    return (
+                                        <option key={cId} value={cId}>
+                                            {foundCourse ? foundCourse.name : cId}
+                                        </option>
+                                    );
+                                })}
+                            </select>
+                        </div>
                         <div className="flex items-center gap-1.5">
                             <span className="text-xs font-bold text-slate-600">Niên khóa:</span>
                             <select 
@@ -148,7 +181,7 @@ export const TeacherView = ({
                             Không có lớp học nào được phân công cho giảng viên này khớp với bộ lọc.
                         </div>
                     ) : (
-                        teacherClasses.map((cls: any) => {
+                        teacherClasses.map((cls) => {
                             const cm = stats.classMetrics[cls.id];
                             if (!cm) return null;
                             const allTeachers = getTeacherNames(cls);
@@ -206,8 +239,8 @@ export const TeacherView = ({
 
                                             {/* CHỈ SỐ ĐỐI CHUẨN BENCHMARK */}
                                             {(() => {
-                                                const courseBenchmark = courseBenchmarks[cls.courseId || cls.course_id] || 4.3;
-                                                const classAvg = parseFloat(cm.overallAvg) || 0;
+                                                const courseBenchmark = courseBenchmarks[cls.courseId || cls.course_id || 'general'] || 4.3;
+                                                const classAvg = parseFloat(String(cm.overallAvg)) || 0;
                                                 const delta = classAvg > 0 ? (classAvg - courseBenchmark) : 0;
 
                                                 return (
@@ -230,7 +263,7 @@ export const TeacherView = ({
 
                                     {/* Criteria Averages Grid */}
                                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                                        {criteriaList.map((crit: any) => (
+                                        {criteriaList.map((crit) => (
                                             <div key={crit.id} className="bg-slate-50 p-2.5 rounded-xl border border-slate-200/60">
                                                 <p className="text-[11px] font-medium text-slate-500">{crit.name}</p>
                                                 <p className="text-xs font-black text-slate-800 mt-0.5">{cm.criteriaAvgs[crit.id] || 0} / 5.0</p>
@@ -259,7 +292,7 @@ export const TeacherView = ({
                                                     </button>
                                                     {(['TEACHING_METHOD', 'TEACHER_ATTITUDE', 'FACILITIES'] as FeedbackCategory[]).map(catKey => {
                                                         const catMeta = FEEDBACK_CATEGORIES[catKey];
-                                                        const count = cm.badComments.filter((r: any) => classifyFeedback(r.comment).category === catKey).length;
+                                                        const count = cm.badComments.filter((r) => classifyFeedback(r.comment).category === catKey).length;
                                                         if (count === 0) return null;
 
                                                         return (
@@ -282,11 +315,11 @@ export const TeacherView = ({
                                         {cm.badComments && cm.badComments.length > 0 ? (
                                             <div className="space-y-2">
                                                 {cm.badComments
-                                                    .filter((rev: any) => {
+                                                    .filter((rev) => {
                                                         if (feedbackCategoryFilter === 'ALL') return true;
                                                         return classifyFeedback(rev.comment).category === feedbackCategoryFilter;
                                                     })
-                                                    .map((rev: any, i: number) => {
+                                                    .map((rev, i: number) => {
                                                         const feedbackClass = classifyFeedback(rev.comment);
 
                                                         return (

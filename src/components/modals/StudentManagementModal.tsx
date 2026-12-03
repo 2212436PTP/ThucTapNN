@@ -6,19 +6,19 @@ import * as XLSX from 'xlsx';
 import { 
     getClassStudents, 
     saveClassStudents, 
-    ClassStudentItem,
-    DEFAULT_REAL_STUDENTS
+    ClassStudentItem
 } from '../../lib/classMetaStorage';
-import { supabase } from '../../lib/supabaseClient';
+import { supabase, getAuthHeaders } from '../../lib/supabaseClient';
 import { addAuditLog } from '../../lib/auditLogger';
+import { AppUser, ClassInfo, Course, Review, Teacher } from '../../types';
 
 interface StudentManagementModalProps {
-    classItem?: any;
-    allClasses: any[];
-    courses: any[];
-    teachers: any[];
-    reviews: any[];
-    appUsers?: any[];
+    classItem?: ClassInfo | null;
+    allClasses: ClassInfo[];
+    courses: Course[];
+    teachers: Teacher[];
+    reviews: Review[];
+    appUsers?: AppUser[];
     onClose: () => void;
     onRefreshClassData?: () => void;
 }
@@ -50,15 +50,15 @@ export const StudentManagementModal: React.FC<StudentManagementModalProps> = ({
 
     const teacherNames = useMemo(() => {
         if (!currentClass) return 'Chưa phân công';
-        const assignedIds = currentClass.teacherIds || (currentClass.teacherId ? [currentClass.teacherId] : [currentClass.teacher_id]);
-        const assigned = teachers.filter((t: any) => assignedIds.includes(t.id));
-        if (assigned.length > 0) return assigned.map((t: any) => t.name).join(', ');
+        const assignedIds = currentClass.teacherIds || (currentClass.teacherId ? [currentClass.teacherId] : [currentClass.teacher_id || '']);
+        const assigned = teachers.filter((t) => assignedIds.includes(t.id));
+        if (assigned.length > 0) return assigned.map((t) => t.name).join(', ');
         return 'Chưa phân công';
     }, [teachers, currentClass]);
 
     // Danh sách tài khoản sinh viên đăng ký trong hệ thống (role = STUDENT)
     const registeredStudents = useMemo(() => {
-        return appUsers.filter((u: any) => u.role === 'STUDENT');
+        return appUsers.filter((u) => u.role === 'STUDENT');
     }, [appUsers]);
 
     // Các bài reviews thuộc lớp này
@@ -67,15 +67,56 @@ export const StudentManagementModal: React.FC<StudentManagementModalProps> = ({
         return reviews.filter(r => r.classId === selectedClassId || r.class_id === selectedClassId);
     }, [reviews, selectedClassId]);
 
-    // Sĩ số lớp hiện tại (tùy chỉnh 20 - 50)
-    const [studentsCountInput, setStudentsCountInput] = useState<number>(
-        currentClass?.studentsCount || currentClass?.students_count || 30
-    );
+    // Tự động đồng bộ tài khoản Supabase Auth cho sinh viên mới
+    const [autoCreateAuthAccounts, setAutoCreateAuthAccounts] = useState(true);
+    const [isSyncingAuth, setIsSyncingAuth] = useState(false);
+    const [studentsCountOverride, setStudentsCountOverride] = useState<{ classId: string; count: number } | null>(null);
+    const studentsCountInput =
+        studentsCountOverride?.classId === selectedClassId
+            ? studentsCountOverride.count
+            : (currentClass?.studentsCount || currentClass?.students_count || 30);
+    const setStudentsCountInput = (count: number) =>
+        setStudentsCountOverride({ classId: selectedClassId, count });
     const [isSavingCount, setIsSavingCount] = useState(false);
     const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
-    // Danh sách sinh viên của lớp
-    const [students, setStudents] = useState<ClassStudentItem[]>([]);
+    // Danh sách sinh viên của lớp (đọc đồng bộ + cập nhật qua sự kiện / thao tác)
+    const [studentsOverride, setStudentsOverride] = useState<{ classId: string; list: ClassStudentItem[] } | null>(null);
+    const students = useMemo(() => {
+        if (studentsOverride?.classId === selectedClassId) {
+            return studentsOverride.list;
+        }
+        if (!currentClass) return [];
+        const count = currentClass.studentsCount || currentClass.students_count || 30;
+        return getClassStudents(currentClass.id, count, registeredStudents, classReviews);
+    }, [studentsOverride, selectedClassId, currentClass, registeredStudents, classReviews]);
+
+    const setStudents = (nextList: ClassStudentItem[]) => {
+        setStudentsOverride({ classId: selectedClassId, list: nextList });
+    };
+
+    const syncStudentAuthAccounts = async (
+        items: Array<{ code: string; name: string; email?: string }>
+    ): Promise<{ created: number; skipped: number; failed: number } | null> => {
+        if (!autoCreateAuthAccounts || items.length === 0) return null;
+        setIsSyncingAuth(true);
+        try {
+            const headers = await getAuthHeaders({ 'Content-Type': 'application/json' });
+            const res = await fetch('/api/auth/sync-students', {
+                method: 'POST',
+                headers,
+                body: JSON.stringify({ students: items })
+            });
+            const payload = await res.json().catch(() => null);
+            if (!res.ok || !payload?.summary) return null;
+            return payload.summary;
+        } catch (err) {
+            console.error('Lỗi đồng bộ Auth sinh viên:', err);
+            return null;
+        } finally {
+            setIsSyncingAuth(false);
+        }
+    };
     const [filterStatus, setFilterStatus] = useState<'ALL' | 'SUBMITTED' | 'PENDING'>('ALL');
     const [searchKeyword, setSearchKeyword] = useState('');
 
@@ -94,28 +135,13 @@ export const StudentManagementModal: React.FC<StudentManagementModalProps> = ({
     const [editStudentCode, setEditStudentCode] = useState('');
     const [editStudentEmail, setEditStudentEmail] = useState('');
 
-    // Load danh sách sinh viên khi đổi lớp
-    useEffect(() => {
-        if (!currentClass) return;
-        const count = currentClass.studentsCount || currentClass.students_count || 30;
-        setStudentsCountInput(count);
-
-        const list = getClassStudents(
-            currentClass.id, 
-            count, 
-            registeredStudents, 
-            classReviews
-        );
-        setStudents(list);
-    }, [currentClass, registeredStudents, classReviews]);
-
-    // Lắng nghe cập nhật sinh viên
+    // Lắng nghe cập nhật sinh viên từ Cloud / tab khác
     useEffect(() => {
         const handleUpdate = () => {
             if (!currentClass) return;
             const count = currentClass.studentsCount || currentClass.students_count || 30;
             const list = getClassStudents(currentClass.id, count, registeredStudents, classReviews);
-            setStudents(list);
+            setStudentsOverride({ classId: currentClass.id, list });
         };
         window.addEventListener('class_students_updated', handleUpdate);
         return () => window.removeEventListener('class_students_updated', handleUpdate);
@@ -169,7 +195,7 @@ export const StudentManagementModal: React.FC<StudentManagementModalProps> = ({
             saveClassStudents(selectedClassId, updatedList);
 
             addAuditLog({
-                actor: 'Ban Quản Trị ITC (admin@dlu.edu.vn)',
+                actor: 'Ban Quản Trị ITC (admin@itc.edu.vn)',
                 role: 'ADMIN',
                 action: 'UPDATE_STUDENTS_COUNT',
                 actionLabel: 'Cập nhật sĩ số lớp',
@@ -179,9 +205,9 @@ export const StudentManagementModal: React.FC<StudentManagementModalProps> = ({
 
             if (onRefreshClassData) onRefreshClassData();
             setMessage({ type: 'success', text: `Đã cập nhật sĩ số lớp thành công: ${studentsCountInput} học viên.` });
-        } catch (e: any) {
+        } catch (e: unknown) {
             console.error('Lỗi cập nhật sĩ số:', e);
-            setMessage({ type: 'error', text: e.message || 'Lỗi khi cập nhật cơ sở dữ liệu!' });
+            setMessage({ type: 'error', text: e instanceof Error ? e.message : 'Lỗi khi cập nhật cơ sở dữ liệu!' });
         } finally {
             setIsSavingCount(false);
         }
@@ -225,16 +251,21 @@ export const StudentManagementModal: React.FC<StudentManagementModalProps> = ({
             console.error('Lỗi cập nhật DB:', e);
         }
 
+        const authSync = await syncStudentAuthAccounts([newStudent]);
+
         addAuditLog({
-            actor: 'Ban Quản Trị ITC (admin@dlu.edu.vn)',
+            actor: 'Ban Quản Trị ITC (admin@itc.edu.vn)',
             role: 'ADMIN',
             action: 'ADD_STUDENT_MANUAL',
             actionLabel: 'Thêm sinh viên vào lớp',
             target: `Lớp ${currentClass?.code || selectedClassId}`,
-            details: `Thêm học viên ${newStudent.name} (MSSV: ${newStudent.code}).`
+            details: `Thêm học viên ${newStudent.name} (MSSV: ${newStudent.code}).${authSync ? ` Đồng bộ Auth: +${authSync.created} mới, ${authSync.skipped} sẵn có.` : ''}`
         });
 
-        setMessage({ type: 'success', text: `Đã thêm thành công sinh viên ${newStudent.name} (${newStudent.code}) vào lớp.` });
+        const syncText = authSync
+            ? ` (Auth: +${authSync.created} tạo mới, ${authSync.skipped} đã có${authSync.failed ? `, ${authSync.failed} lỗi` : ''})`
+            : '';
+        setMessage({ type: 'success', text: `Đã thêm thành công sinh viên ${newStudent.name} (${newStudent.code}) vào lớp${syncText}.` });
         setManualCode('');
         setManualName('');
         setManualEmail('');
@@ -254,14 +285,14 @@ export const StudentManagementModal: React.FC<StudentManagementModalProps> = ({
                 const workbook = XLSX.read(data, { type: 'array' });
                 const firstSheetName = workbook.SheetNames[0];
                 const worksheet = workbook.Sheets[firstSheetName];
-                const rows = XLSX.utils.sheet_to_json<any[]>(worksheet, { header: 1 });
+                const rows = XLSX.utils.sheet_to_json<(string | number | boolean | null)[]>(worksheet, { header: 1 });
                 if (!rows || rows.length < 2) {
                     setMessage({ type: 'error', text: 'File không có dữ liệu sinh viên hợp lệ!' });
                     return;
                 }
 
                 // Tìm cột theo tiêu đề
-                const header = (rows[0] || []).map((h: any) => String(h || '').trim().toLowerCase());
+                const header = (rows[0] || []).map((h: unknown) => String(h || '').trim().toLowerCase());
                 let codeIdx = header.findIndex((h: string) => h.includes('mã') || h.includes('mssv') || h.includes('code'));
                 let nameIdx = header.findIndex((h: string) => h.includes('tên') || h.includes('name') || h.includes('họ'));
                 let emailIdx = header.findIndex((h: string) => h.includes('email') || h.includes('mail'));
@@ -289,9 +320,10 @@ export const StudentManagementModal: React.FC<StudentManagementModalProps> = ({
 
                 setCsvStudents(parsed);
                 setMessage({ type: 'success', text: `Đã đọc thành công ${parsed.length} sinh viên từ file ${file.name}.` });
-            } catch (err: any) {
+            } catch (err: unknown) {
                 console.error('Lỗi đọc file Excel/CSV:', err);
-                setMessage({ type: 'error', text: 'Lỗi khi đọc file: ' + (err.message || 'Định dạng file không hợp lệ') });
+                const msg = err instanceof Error ? err.message : 'Định dạng file không hợp lệ';
+                setMessage({ type: 'error', text: 'Lỗi khi đọc file: ' + msg });
             }
         };
         reader.readAsArrayBuffer(file);
@@ -302,7 +334,7 @@ export const StudentManagementModal: React.FC<StudentManagementModalProps> = ({
         if (csvStudents.length === 0) return;
 
         // Đảm bảo sĩ số từ 20 đến 50
-        let targetList = csvStudents.slice(0, 50).map(s => ({
+        const targetList = csvStudents.slice(0, 50).map(s => ({
             id: `student_${Date.now()}_${s.code}`,
             code: s.code,
             name: s.name,
@@ -326,16 +358,21 @@ export const StudentManagementModal: React.FC<StudentManagementModalProps> = ({
             console.error('Lỗi sync sĩ số file:', e);
         }
 
+        const authSync = await syncStudentAuthAccounts(targetList);
+
         addAuditLog({
-            actor: 'Ban Quản Trị ITC (admin@dlu.edu.vn)',
+            actor: 'Ban Quản Trị ITC (admin@itc.edu.vn)',
             role: 'ADMIN',
             action: 'IMPORT_STUDENTS_FILE',
             actionLabel: 'Nạp danh sách sinh viên',
             target: `Lớp ${currentClass?.code || selectedClassId}`,
-            details: `Nhập danh sách ${targetList.length} học viên từ file ${csvFileName || 'Excel'}.`
+            details: `Nhập danh sách ${targetList.length} học viên từ file ${csvFileName || 'Excel'}.${authSync ? ` Đồng bộ Auth: +${authSync.created} mới, ${authSync.skipped} sẵn có.` : ''}`
         });
 
-        setMessage({ type: 'success', text: `Đã nhập thành công ${targetList.length} sinh viên từ file vào lớp!` });
+        const syncText = authSync
+            ? ` | Tài khoản Auth: tạo mới ${authSync.created}, đã có ${authSync.skipped}${authSync.failed ? `, lỗi ${authSync.failed}` : ''}`
+            : '';
+        setMessage({ type: 'success', text: `Đã nhập thành công ${targetList.length} sinh viên từ file vào lớp${syncText}!` });
         setShowAddModal(false);
         setCsvStudents([]);
         setCsvFileName('');
@@ -434,7 +471,7 @@ export const StudentManagementModal: React.FC<StudentManagementModalProps> = ({
     // Xuất danh sách sinh viên và tiến độ ra file Excel (.XLSX)
     const handleExportStudentList = () => {
         try {
-            const wsData: any[][] = [
+            const wsData: (string | number)[][] = [
                 [`TRƯỜNG ĐẠI HỌC ĐÀ LẠT - TRUNG TÂM CÔNG NGHỆ THÔNG TIN (ITC)`],
                 [`DANH SÁCH SINH VIÊN & TIẾN ĐỘ THỰC HIỆN KHẢO SÁT LỚP ${currentClass?.code || ''}`],
                 [`Môn học: ${currentCourse?.name || ''} | GV: ${teacherNames} | Phòng máy: ${currentClass?.room || ''}`],
@@ -882,6 +919,18 @@ export const StudentManagementModal: React.FC<StudentManagementModalProps> = ({
                                             placeholder="VD: 2110452@sinhvien.dlu.edu.vn"
                                         />
                                     </div>
+                                    <div className="flex items-center gap-2 bg-emerald-50/70 border border-emerald-200 rounded-xl px-3 py-2">
+                                        <input
+                                            id="auto-auth-manual"
+                                            type="checkbox"
+                                            checked={autoCreateAuthAccounts}
+                                            onChange={e => setAutoCreateAuthAccounts(e.target.checked)}
+                                            className="rounded border-emerald-300 text-itc-800"
+                                        />
+                                        <label htmlFor="auto-auth-manual" className="text-[11px] font-semibold text-emerald-900 cursor-pointer">
+                                            Tự động tạo tài khoản đăng nhập Supabase Auth (mật khẩu mặc định: 123456)
+                                        </label>
+                                    </div>
                                     <div className="pt-2 flex gap-2">
                                         <button
                                             type="button"
@@ -892,9 +941,10 @@ export const StudentManagementModal: React.FC<StudentManagementModalProps> = ({
                                         </button>
                                         <button
                                             type="submit"
-                                            className="flex-1 bg-itc-800 hover:bg-itc-900 text-white font-bold py-2 rounded-xl text-xs shadow-md"
+                                            disabled={isSyncingAuth}
+                                            className="flex-1 bg-itc-800 hover:bg-itc-900 text-white font-bold py-2 rounded-xl text-xs shadow-md disabled:opacity-60"
                                         >
-                                            + Thêm vào lớp
+                                            {isSyncingAuth ? 'Đang đồng bộ Auth...' : '+ Thêm vào lớp'}
                                         </button>
                                     </div>
                                 </form>
@@ -960,6 +1010,19 @@ export const StudentManagementModal: React.FC<StudentManagementModalProps> = ({
                                         </div>
                                     )}
 
+                                    <div className="flex items-center gap-2 bg-emerald-50/70 border border-emerald-200 rounded-xl px-3 py-2">
+                                        <input
+                                            id="auto-auth-csv"
+                                            type="checkbox"
+                                            checked={autoCreateAuthAccounts}
+                                            onChange={e => setAutoCreateAuthAccounts(e.target.checked)}
+                                            className="rounded border-emerald-300 text-itc-800"
+                                        />
+                                        <label htmlFor="auto-auth-csv" className="text-[11px] font-semibold text-emerald-900 cursor-pointer">
+                                            Tự động cấp tài khoản Supabase Auth cho sinh viên mới (mật khẩu: 123456)
+                                        </label>
+                                    </div>
+
                                     <div className="pt-2 flex gap-2">
                                         <button
                                             type="button"
@@ -971,10 +1034,10 @@ export const StudentManagementModal: React.FC<StudentManagementModalProps> = ({
                                         <button
                                             type="button"
                                             onClick={handleApplyCsvStudents}
-                                            disabled={csvStudents.length === 0}
+                                            disabled={csvStudents.length === 0 || isSyncingAuth}
                                             className="flex-1 bg-itc-800 hover:bg-itc-900 text-white font-bold py-2 rounded-xl text-xs shadow-md disabled:opacity-50"
                                         >
-                                            Áp dụng vào lớp ({csvStudents.length} SV)
+                                            {isSyncingAuth ? 'Đang tạo tài khoản Auth...' : `Áp dụng vào lớp (${csvStudents.length} SV)`}
                                         </button>
                                     </div>
                                 </div>

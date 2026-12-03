@@ -2,15 +2,17 @@
 
 import React, { useState, useMemo } from 'react';
 import { Icons } from '../ui/Icons';
-import { Course, Teacher } from '../../types';
+import { Course, Teacher, ClassInfo } from '../../types';
+import { findConflictingClass } from '../../lib/scheduleUtils';
 
 export const STANDARD_ROOMS = [
     'Phòng Lab 1',
     'Phòng Lab 2',
+    'Phòng Lab 5',
+    'Phòng Lab 6',
+    'Phòng A24',
     'Phòng Lab 3',
     'Phòng Lab 4',
-    'Phòng Lab 5',
-    'Phòng Lab A24',
     'Phòng Lab C12'
 ];
 
@@ -34,10 +36,10 @@ function generateRandomCode(): string {
 interface CreateClassModalProps {
     courses: Course[];
     teachers: Teacher[];
-    classes?: any[];
-    editingClass?: any;
+    classes?: ClassInfo[];
+    editingClass?: ClassInfo | null;
     onClose: () => void;
-    onSubmit: (classData: any) => void;
+    onSubmit: (classData: ClassInfo) => void;
 }
 
 export const CreateClassModal = ({ courses, teachers, classes = [], editingClass, onClose, onSubmit }: CreateClassModalProps) => {
@@ -67,44 +69,7 @@ export const CreateClassModal = ({ courses, teachers, classes = [], editingClass
 
     // Kiểm tra trùng lịch và trùng phòng máy
     const conflictingClass = useMemo(() => {
-        if (!formData.room || !formData.schedule || !classes || classes.length === 0) return null;
-
-        const curRoomClean = formData.room.toLowerCase().replace(/phòng\s*(lab\s*)?/i, '').trim();
-
-        return classes.find(c => {
-            if (editingClass && c.id === editingClass.id) return false;
-            if (c.status === 'CLOSED') return false;
-
-            const otherRoomClean = (c.room || '').toLowerCase().replace(/phòng\s*(lab\s*)?/i, '').trim();
-            if (curRoomClean !== otherRoomClean) return false;
-
-            // Day overlap check
-            const curScheduleStr = formData.schedule.toLowerCase();
-            const otherScheduleStr = (c.schedule || '').toLowerCase();
-
-            const curDays = (curScheduleStr.match(/[2-7]|cn|bảy/gi) || []).map((x: string) => x.toLowerCase());
-            const otherDays = (otherScheduleStr.match(/[2-7]|cn|bảy/gi) || []).map((x: string) => x.toLowerCase());
-
-            const hasDayOverlap = curDays.length > 0 && otherDays.length > 0 && curDays.some((d: string) => otherDays.includes(d));
-
-            // Shift overlap check (Sáng / Chiều / Tối)
-            const isCurMorning = curScheduleStr.includes('sáng');
-            const isCurAfternoon = curScheduleStr.includes('chiều');
-            const isCurEvening = curScheduleStr.includes('tối');
-
-            const isOtherMorning = otherScheduleStr.includes('sáng');
-            const isOtherAfternoon = otherScheduleStr.includes('chiều');
-            const isOtherEvening = otherScheduleStr.includes('tối');
-
-            if (hasDayOverlap) {
-                if ((isCurMorning && (isOtherAfternoon || isOtherEvening)) && !isOtherMorning) return false;
-                if ((isCurAfternoon && (isOtherMorning || isOtherEvening)) && !isOtherAfternoon) return false;
-                if ((isCurEvening && (isOtherMorning || isOtherAfternoon)) && !isOtherEvening) return false;
-                return true;
-            }
-
-            return curScheduleStr === otherScheduleStr;
-        });
+        return findConflictingClass(formData.room, formData.schedule, classes, editingClass?.id);
     }, [formData.room, formData.schedule, classes, editingClass]);
 
     // Multiple teachers assigned (1, 2 or 3 teachers)
